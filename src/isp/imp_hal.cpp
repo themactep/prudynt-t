@@ -92,17 +92,17 @@ static PlatformCaps g_caps = {
 #if defined(PLATFORM_T10) || defined(PLATFORM_T20) || defined(PLATFORM_T21) || \
     defined(PLATFORM_T23) || defined(PLATFORM_T30) || defined(PLATFORM_T31) || \
     defined(PLATFORM_C100)
-    .has_isp_sinter = true,
+    .has_isp_sinter = true,  /* Gen3: via Module_Ratio */
 #else
-    .has_isp_sinter = false,
+    .has_isp_sinter = true,  /* Gen3: via Module_Ratio */
 #endif
 
 #if defined(PLATFORM_T10) || defined(PLATFORM_T20) || defined(PLATFORM_T21) || \
     defined(PLATFORM_T23) || defined(PLATFORM_T30) || defined(PLATFORM_T31) || \
     defined(PLATFORM_C100)
-    .has_isp_temper = true,
+    .has_isp_temper = true,  /* Gen3: via Module_Ratio */
 #else
-    .has_isp_temper = false,
+    .has_isp_temper = true,  /* Gen3: via Module_Ratio */
 #endif
 
 #if defined(PLATFORM_T23) || defined(PLATFORM_T31) || defined(PLATFORM_C100)
@@ -552,6 +552,14 @@ int set_sinter_strength(unsigned char val) {
   attr.type = IMPISP_TUNING_OPS_TYPE_MANUAL;
   attr.sinter_strength = val;
   return IMP_ISP_Tuning_SetSinterDnsAttr(&attr);
+#elif defined(PLATFORM_T32) || defined(PLATFORM_T33) ||                        \
+    defined(PLATFORM_T40) || defined(PLATFORM_T41)
+  // Gen3: strength maps to the SINTER ratio slot (128 = neutral)
+  IMPISPModuleRatioAttr ratio;
+  memset(&ratio, 0, sizeof(ratio));
+  ratio.ratio_attr[IMP_ISP_MODULE_SINTER].en = IMPISP_TUNING_OPS_MODE_ENABLE;
+  ratio.ratio_attr[IMP_ISP_MODULE_SINTER].ratio = val;
+  return IMP_ISP_Tuning_SetModule_Ratio(IMPVI_MAIN, &ratio);
 #else
   return 0;
 #endif
@@ -572,6 +580,16 @@ int get_sinter_strength(unsigned char &out_val) {
   int ret = IMP_ISP_Tuning_GetSinterDnsAttr(&attr);
   if (ret == 0) {
     out_val = attr.sinter_strength;
+  }
+  return ret;
+#elif defined(PLATFORM_T32) || defined(PLATFORM_T33) ||                        \
+    defined(PLATFORM_T40) || defined(PLATFORM_T41)
+  // Gen3: read back the SINTER ratio slot
+  IMPISPModuleRatioAttr ratio;
+  memset(&ratio, 0, sizeof(ratio));
+  int ret = IMP_ISP_Tuning_GetModule_Ratio(IMPVI_MAIN, &ratio);
+  if (ret == 0) {
+    out_val = ratio.ratio_attr[IMP_ISP_MODULE_SINTER].ratio;
   }
   return ret;
 #else
@@ -596,6 +614,14 @@ int set_temper_strength(unsigned char val) {
   attr.type = IMPISP_TEMPER_MANUAL;
   attr.temper_strength = val;
   return IMP_ISP_Tuning_SetTemperDnsAttr(&attr);
+#elif defined(PLATFORM_T32) || defined(PLATFORM_T33) ||                        \
+    defined(PLATFORM_T40) || defined(PLATFORM_T41)
+  // Gen3: strength maps to the TEMPER ratio slot (128 = neutral)
+  IMPISPModuleRatioAttr ratio;
+  memset(&ratio, 0, sizeof(ratio));
+  ratio.ratio_attr[IMP_ISP_MODULE_TEMPER].en = IMPISP_TUNING_OPS_MODE_ENABLE;
+  ratio.ratio_attr[IMP_ISP_MODULE_TEMPER].ratio = val;
+  return IMP_ISP_Tuning_SetModule_Ratio(IMPVI_MAIN, &ratio);
 #else
   return 0;
 #endif
@@ -616,6 +642,16 @@ int get_temper_strength(unsigned char &out_val) {
   int ret = IMP_ISP_Tuning_GetTemperDnsAttr(&attr);
   if (ret == 0) {
     out_val = attr.temper_strength;
+  }
+  return ret;
+#elif defined(PLATFORM_T32) || defined(PLATFORM_T33) ||                        \
+    defined(PLATFORM_T40) || defined(PLATFORM_T41)
+  // Gen3: read back the TEMPER ratio slot
+  IMPISPModuleRatioAttr ratio;
+  memset(&ratio, 0, sizeof(ratio));
+  int ret = IMP_ISP_Tuning_GetModule_Ratio(IMPVI_MAIN, &ratio);
+  if (ret == 0) {
+    out_val = ratio.ratio_attr[IMP_ISP_MODULE_TEMPER].ratio;
   }
   return ret;
 #else
