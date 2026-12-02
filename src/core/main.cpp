@@ -4,6 +4,7 @@
 #include "audio/BackchannelWorker.hpp"
 #include "config/Config.hpp"
 #include "core/crash_handler.hpp"
+#include "core/stdin_guard.hpp"
 #include "audio/IMPBackchannel.hpp"
 #include "isp/IMPSystem.hpp"
 #include "isp/ImagingControl.hpp"
@@ -359,6 +360,9 @@ static void start_got_watchdog() {
 }
 
 int main(int argc, const char *argv[]) {
+  // Before anything opens a descriptor or starts a thread.
+  const bool stdin_reserved = reserve_stdin();
+
 #if defined(__UCLIBC__) || defined(__GLIBC__)
   // Serve large, short-lived buffers (IDR NALs, JPEG frame copies, fMP4
   // fragments; typically 64-300 KiB) from mmap so they go straight back to
@@ -410,6 +414,8 @@ int main(int argc, const char *argv[]) {
   }
 
   install_crash_handler();
+  if (!stdin_reserved)
+    LOG_ERROR("Could not hold descriptor 0 on /dev/null");
 
   sigemptyset(&shutdown_signal_set);
   sigaddset(&shutdown_signal_set, SIGINT);
@@ -582,6 +588,8 @@ int main(int argc, const char *argv[]) {
       // before creating channels. A hot video restart must do the same
       // sweep, or the next CreateChn can fault on the stale state.
       IMPEncoder::precleanT23();
+      LOG_INFO(
+          "stray close(0) calls ignored so far: " << ignored_stdin_closes());
 
       if (cfg->stream0.enabled) {
         start_video(0);
