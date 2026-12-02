@@ -625,6 +625,8 @@ int main(int argc, const char *argv[]) {
       }
 
       /* daynight photosensing thread removed - use daynightd daemon */
+
+      JPEGWorker::allow_starts();
     }
 
     // Apply persisted privacy state on first startup (before RTSP goes live)
@@ -679,6 +681,10 @@ int main(int argc, const char *argv[]) {
     // first corrupts encoder state and causes subsequent IMP calls to
     // block indefinitely.
     if (global_restart_video) {
+      // A JPEG worker started after this point would miss the stop below and
+      // keep using channels that are about to be destroyed.
+      JPEGWorker::block_starts();
+
       // stop motion thread
       if (global_motion_thread_signal) {
         global_motion_thread_signal = false;
