@@ -39,3 +39,7 @@ $CXX -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_segment_name.cpp -o "$out
 echo "== test_start_gate"
 $CXX -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_start_gate.cpp -pthread -o "$out/startgate"
 "$out/startgate"
+
+echo "== test_start_thread"
+$CXX -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_start_thread.cpp -pthread -o "$out/startthread"
+"$out/startthread"

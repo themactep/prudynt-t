@@ -58,7 +58,7 @@ bool global_restart_rtsp = false;
 bool global_restart_video = false;
 bool global_restart_audio = false;
 bool global_main_thread_signal = false;
-bool global_motion_thread_signal = false;
+std::atomic<bool> global_motion_thread_signal{false};
 std::atomic<char> global_rtsp_thread_signal{1};
 std::atomic<int> global_rtsp_clients{0};
 
@@ -620,7 +620,8 @@ int main(int argc, const char *argv[]) {
       }
 
       if (cfg->motion.enabled) {
-        int ret = pthread_create(&motion_thread, nullptr, Motion::run, &motion);
+        int ret = WorkerUtils::startThread(
+            motion_thread, global_motion_thread_signal, Motion::run, &motion);
         LOG_DEBUG_OR_ERROR(ret, "create motion thread");
       }
 
