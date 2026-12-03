@@ -146,10 +146,14 @@ int IMPAudio::init() {
   ioattr.numPerFrm = (int)ioattr.samplerate * frameDuration;
   ret = IMP_AI_SetPubAttr(devId, &ioattr);
   LOG_DEBUG_OR_ERROR(ret, "IMP_AI_SetPubAttr(" << devId << ")");
+  if (ret != 0)
+    return ret;
 
   memset(&ioattr, 0x0, sizeof(ioattr));
   ret = IMP_AI_GetPubAttr(devId, &ioattr);
   LOG_DEBUG_OR_ERROR(ret, "IMP_AI_GetPubAttr(" << devId << ")");
+  if (ret != 0)
+    return ret;
 
   // After GetPubAttr, the HAL may have adjusted the sample rate.  Update
   // numPerFrm, the encoder's input rate and our own sample_rate so the SDP
@@ -181,6 +185,8 @@ int IMPAudio::init() {
 
   ret = IMP_AI_Enable(devId);
   LOG_DEBUG_OR_ERROR(ret, "IMP_AI_Enable(" << devId << ")");
+  if (ret != 0)
+    return ret;
 
   IMPAudioIChnParam chnParam{};
   hal::audio::init_ai_channel_param(chnParam);

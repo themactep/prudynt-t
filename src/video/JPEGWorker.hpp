@@ -9,6 +9,9 @@ public:
   ~JPEGWorker();
 
   static bool ensure_running(int jpgChn);
+  // main refuses lazy starts while video is down or restarting.
+  static void block_starts();
+  static void allow_starts();
   static void *thread_entry(void *arg);
 
 private:
