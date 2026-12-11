@@ -363,6 +363,12 @@ public:
     dirty_ = false;
     dirty_paths_.clear();
   }
+  // Transports that apply configuration without persisting it set this while
+  // they run. Their paths never reach the user layer, so a later persist from
+  // another caller cannot turn a transient runtime value into saved config.
+  // Scoped to the calling thread: every IPC client runs in its own thread, and
+  // one client must not silence another's persistence.
+  void set_runtime_only(bool on);
   void mark_dirty() {
     dirty_ = true;
     std::lock_guard<std::mutex> lock(configMutex);
