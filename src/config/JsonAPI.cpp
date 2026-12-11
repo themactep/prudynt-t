@@ -1,6 +1,8 @@
 #include "config/JsonAPI.hpp"
 #include "audio/AudioOutputWorker.hpp"
 #include "config/Config.hpp"
+
+#include <vector>
 #include "recording/MP4Recorder.hpp"
 #include "stream/globals.hpp"
 #include "isp/imp_hal.hpp"
@@ -863,7 +865,11 @@ void handle_privacy(JsonValue *obj, std::string &out, bool &sep) {
   // save_state: persist runtime toggles to config
   if (JsonValue *v = obj_get(obj, "save_state")) {
     if (v->type == JSON_BOOL) {
-      cfg->privacy.save_state = v->value.boolean != 0;
+      // Through the item table, then written explicitly: this section is
+      // reachable from the runtime-only transport, where a plain set is not
+      // staged for the next persist.
+      cfg->set<bool>("privacy.save_state", v->value.boolean != 0);
+      cfg->persist_paths({"privacy.save_state"});
       add_key(out, s2, "save_state");
       add_bool(out, cfg->privacy.save_state);
       wrote = true;

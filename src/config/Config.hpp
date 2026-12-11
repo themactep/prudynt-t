@@ -376,6 +376,8 @@ public:
   }
   // Record a config path as changed so it is written to the user layer.
   void mark_dirty_path(const std::string &path);
+  // Write exactly these paths to the user layer, ignoring dirty staging.
+  bool persist_paths(const std::vector<std::string> &paths);
   // Returns the compact serialization of jsonConfig, cached until the
   // config is mutated, so repeated dump_config/subtree reads don't re-walk
   // the tree.
@@ -515,6 +517,7 @@ public:
 private:
   // Like persist(), but the caller already holds configMutex.
   bool persist_locked();
+  bool persist_paths_locked(const std::vector<std::string> &paths);
 
   std::vector<ConfigItem<bool>> boolItems{};
   std::vector<ConfigItem<const char *>> charItems{};
