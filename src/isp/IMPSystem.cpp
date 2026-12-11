@@ -565,9 +565,21 @@ int IMPSystem::init() {
   LOG_DEBUG_OR_ERROR(ret, "hal::isp::set_running_mode("
                               << cfg->image.running_mode << ")");
 
-  ret = hal::isp::set_isp_bypass(cfg->image.isp_bypass);
-  LOG_DEBUG_OR_ERROR(ret, "hal::isp::set_isp_bypass(" << cfg->image.isp_bypass
-                                                      << ")");
+  // On T23, EnableSensor has already established the normal ISP pipeline, and
+  // IMP_ISP_Tuning_SetISPBypass(DISABLE) is not a no-op: the SDK stops
+  // streaming, destroys those links and recreates them as link configuration
+  // 1, which leaves the frame source's sizeimage zero and every buffer
+  // rejected. Only an explicit bypass request is passed through there.
+#if defined(PLATFORM_T23)
+  if (!cfg->image.isp_bypass) {
+    LOG_DEBUG("T23: keeping the normal ISP links (bypass disabled)");
+  } else
+#endif
+  {
+    ret = hal::isp::set_isp_bypass(cfg->image.isp_bypass);
+    LOG_DEBUG_OR_ERROR(ret, "hal::isp::set_isp_bypass(" << cfg->image.isp_bypass
+                                                        << ")");
+  }
 
   ret = hal::isp::set_anti_flicker(cfg->image.anti_flicker);
   LOG_DEBUG_OR_ERROR(ret, "hal::isp::set_anti_flicker("
