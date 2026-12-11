@@ -351,6 +351,15 @@ void JPEGWorker::run() {
       if (global_jpeg[jpgChn]->encoder_paused) {
         IMP_Encoder_StartRecvPic(global_jpeg[jpgChn]->encChn);
         global_jpeg[jpgChn]->encoder_paused = false;
+        // StopRecvPic leaves the encoded frames in the channel buffer. Without
+        // a flush the resumed worker reads those first and serves a snapshot
+        // from the previous request, which can be hours old.
+        int flush_ret = IMP_Encoder_FlushStream(global_jpeg[jpgChn]->encChn);
+        if (flush_ret != 0) {
+          LOG_WARN("jpeg" << jpgChn << ": IMP_Encoder_FlushStream("
+                          << global_jpeg[jpgChn]->encChn
+                          << ") failed: " << flush_ret);
+        }
         LOG_INFO("jpeg" << jpgChn << ": encoder resumed");
       }
 
