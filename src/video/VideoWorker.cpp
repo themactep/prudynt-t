@@ -1394,6 +1394,14 @@ void VideoWorker::run() {
           global_video[encChn]->imp_framesource->enable();
         IMP_Encoder_StartRecvPic(encChn);
         IMP_Encoder_RequestIDR(encChn);
+        // StopRecvPic leaves the encoded frames in the channel buffer. Drop
+        // them so a resumed stream starts live instead of replaying frames
+        // buffered while it was paused.
+        int flush_ret = IMP_Encoder_FlushStream(encChn);
+        if (flush_ret != 0) {
+          LOG_WARN("stream" << encChn << ": IMP_Encoder_FlushStream("
+                            << encChn << ") failed: " << flush_ret);
+        }
         global_video[encChn]->encoder_paused = false;
         LOG_INFO("stream" << encChn << ": encoder resumed");
       }
