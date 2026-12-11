@@ -948,8 +948,13 @@ int set_anti_flicker(int mode) {
   IMPISPAntiflickerAttr attr{};
   attr.mode = (mode == 0) ? IMPISP_ANTIFLICKER_DISABLE_MODE
                           : IMPISP_ANTIFLICKER_NORMAL_MODE;
+#if defined(PLATFORM_T32)
   attr.freq =
       (mode == 2) ? IMPISP_ANTIFLICKER_FREQ_60HZ : IMPISP_ANTIFLICKER_FREQ_50HZ;
+#else
+  /* T40/T41: freq is uint8_t, plain Hz */
+  attr.freq = (mode == 2) ? 60 : 50;
+#endif
   return IMP_ISP_Tuning_SetAntiFlickerAttr(IMPVI, &attr);
 #else
   IMPISPAntiflickerAttr attr = IMPISP_ANTIFLICKER_DISABLE;
