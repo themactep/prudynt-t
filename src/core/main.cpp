@@ -693,6 +693,69 @@ int main(int argc, const char *argv[]) {
         LOG_DEBUG_OR_ERROR(ret, "join osd thread");
       }
 
+#if defined(PLATFORM_T23)
+      // Stop the encoders in two phases. On T23, destroying one channel
+      // while another still encodes leaves the survivor's encoder stuck
+      // (DisableChn times out, DestroyGroup never returns), so every encoder,
+      // video and JPEG, stops taking pictures before any channel is torn
+      // down. Shutdown keeps the old path.
+      bool stopping[NUM_VIDEO_CHANNELS] = {};
+      bool held[NUM_VIDEO_CHANNELS] = {};
+      bool jpeg_held[NUM_JPEG_CHANNELS] = {};
+      for (int chn = 0; chn < NUM_VIDEO_CHANNELS; ++chn) {
+        if (!global_video[chn]->imp_encoder)
+          continue;
+        stopping[chn] = true;
+        // Only a worker inside its run loop reaches the hand-off.
+        if (shutting_down || !global_video[chn]->running)
+          continue;
+        held[chn] = true;
+        global_video[chn]->hold_teardown = true;
+        global_video[chn]->running = false;
+        global_video[chn]->should_grab_frames.notify_one();
+      }
+      for (int j = 0; j < NUM_JPEG_CHANNELS; ++j) {
+        if (shutting_down || !global_jpeg[j]->imp_encoder ||
+            !global_jpeg[j]->running)
+          continue;
+        jpeg_held[j] = true;
+        global_jpeg[j]->hold_teardown = true;
+        global_jpeg[j]->running = false;
+        global_jpeg[j]->should_grab_frames.notify_one();
+      }
+      for (int chn = 0; chn < NUM_VIDEO_CHANNELS; ++chn) {
+        if (held[chn])
+          global_video[chn]->recv_stopped.acquire();
+      }
+      for (int j = 0; j < NUM_JPEG_CHANNELS; ++j) {
+        if (jpeg_held[j])
+          global_jpeg[j]->recv_stopped.acquire();
+      }
+      // JPEG channels are registered in the video groups: destroy them
+      // before their group goes, or the JPEG worker faults in libimp.
+      for (int j = 0; j < NUM_JPEG_CHANNELS; ++j) {
+        if (!jpeg_held[j])
+          continue;
+        global_jpeg[j]->hold_teardown = false;
+        global_jpeg[j]->teardown_go.release();
+        int ret = pthread_join(global_jpeg[j]->thread, NULL);
+        LOG_DEBUG("join jpeg[" << j << "] done, ret=" << ret);
+      }
+      for (int chn = 0; chn < NUM_VIDEO_CHANNELS; ++chn) {
+        if (!stopping[chn])
+          continue;
+        if (held[chn]) {
+          global_video[chn]->hold_teardown = false;
+          global_video[chn]->teardown_go.release();
+        } else {
+          global_video[chn]->running = false;
+          global_video[chn]->should_grab_frames.notify_one();
+        }
+        LOG_DEBUG("waiting for stream" << chn << " thread to exit...");
+        int ret = pthread_join(global_video[chn]->thread, NULL);
+        LOG_DEBUG("join stream" << chn << " done, ret=" << ret);
+      }
+#else
       // stop stream0
       if (global_video[0]->imp_encoder) {
         global_video[0]->running = false;
@@ -710,6 +773,7 @@ int main(int argc, const char *argv[]) {
         int ret = pthread_join(global_video[1]->thread, NULL);
         LOG_DEBUG("join stream1 done, ret=" << ret);
       }
+#endif
 
       // stop jpeg (after video --- safe to disable framesource now)
       if (global_jpeg[0]->imp_encoder) {

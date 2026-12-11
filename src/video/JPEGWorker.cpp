@@ -420,6 +420,12 @@ void *JPEGWorker::thread_entry(void *arg) {
   JPEGWorker worker(jpgChn, impEncChn);
   worker.run();
 
+  if (global_jpeg[jpgChn]->hold_teardown.load()) {
+    IMP_Encoder_StopRecvPic(global_jpeg[jpgChn]->encChn);
+    global_jpeg[jpgChn]->recv_stopped.release();
+    global_jpeg[jpgChn]->teardown_go.acquire();
+  }
+
   if (global_jpeg[jpgChn]->imp_encoder) {
     global_jpeg[jpgChn]->imp_encoder->deinit();
 
