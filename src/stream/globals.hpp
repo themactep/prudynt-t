@@ -330,6 +330,11 @@ extern std::atomic<bool> global_shutdown_requested;
 // external streaming client.
 extern std::atomic<bool> global_force_video_active;
 
+// True while RTSP advertises the mic stream. The RTSP thread sets it when it
+// registers the audio track and clears it when it drops its registrations.
+// A mic enabled while it is false has no track to reach new sessions.
+extern std::atomic<bool> global_rtsp_audio_registered;
+
 // hasDataCallback must mean "at least one consumer is attached", not "the last
 // consumer that happened to leave". RTSP players and HTTP fMP4/MJPEG clients
 // add and remove themselves here, so one client detaching does not idle the

@@ -544,12 +544,15 @@ void handle_audio(JsonValue *obj, std::string &out, bool &sep) {
       wrote = true;
     }
   };
-  auto add_strk_a = [&](const char *key, const char *path, bool restart_audio) {
+  auto add_strk_a = [&](const char *key, const char *path, bool rest_rtsp,
+                        bool restart_audio) {
     if (JsonValue *v = obj_get(obj, key)) {
       if (v->type == JSON_STRING && v->value.string) {
         cfg->set<const char *>(path, strdup(v->value.string));
         if (restart_audio)
           global_restart_audio = true;
+        if (rest_rtsp)
+          global_restart_rtsp = true;
       }
       add_key(out, s2, key);
       add_str(out, cfg->get<const char *>(path));
@@ -559,8 +562,16 @@ void handle_audio(JsonValue *obj, std::string &out, bool &sep) {
 
   // Input
   add_boolk_a("mic_enabled", "audio.mic_enabled", false, true);
-  add_boolk_a("mic_hq", "audio.mic_hq", false, true);
-  add_strk_a("mic_format", "audio.mic_format", true);
+  // RTSP registers the mic stream only when it starts. Enabling a mic it
+  // started without needs an RTSP restart for new sessions to get a track.
+  if (JsonValue *v = obj_get(obj, "mic_enabled");
+      v && v->type == JSON_BOOL && v->value.boolean &&
+      !global_rtsp_audio_registered.load(std::memory_order_relaxed))
+    global_restart_rtsp = true;
+  // Format, rate and channel count are advertised in the SDP: restart RTSP
+  // with the audio so new sessions get the stream as it is now encoded.
+  add_boolk_a("mic_hq", "audio.mic_hq", true, true);
+  add_strk_a("mic_format", "audio.mic_format", true, true);
 
   // mic_vol - apply immediately without restart
   if (JsonValue *v = obj_get(obj, "mic_vol")) {
@@ -649,7 +660,7 @@ void handle_audio(JsonValue *obj, std::string &out, bool &sep) {
   add_int("mic_agc_target_level_dbfs", "audio.mic_agc_target_level_dbfs", true);
   add_int("mic_agc_compression_gain_db", "audio.mic_agc_compression_gain_db",
           true);
-  add_boolk_a("force_stereo", "audio.force_stereo", false, true);
+  add_boolk_a("force_stereo", "audio.force_stereo", true, true);
   // Output
   add_boolk_a("spk_enabled", "audio.spk_enabled", true, true);
 
