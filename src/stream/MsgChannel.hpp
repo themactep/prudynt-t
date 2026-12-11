@@ -158,9 +158,13 @@ public:
     return true;
   }
 
-  bool read(T *out) {
+  // 'evicted' receives evictions() as of this read, taken under the same lock:
+  // if it differs from the previous read's, elements between the two are lost.
+  bool read(T *out, uint64_t *evicted = nullptr) {
     std::unique_lock<std::mutex> lck(cv_mtx);
     if (can_read()) {
+      if (evicted)
+        *evicted = evictions();
       *out = msg_buffer.back();
       popBack();
       space_cv.notify_one();
