@@ -17,9 +17,9 @@ set -o pipefail
 # Variables
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUILD_DIR="${SCRIPT_DIR}/../3rdparty"
-FAAC_REPO="https://github.com/knik0/faac.git"
+FAAC_REPO="https://github.com/FreewareAdvancedAudio/faac.git"
 FAAC_DIR="${BUILD_DIR}/faac"
-FAAC_VER="faac-2.2"
+FAAC_VER="faac-3.0.1"
 INSTALL_DIR="${BUILD_DIR}/install"
 
 # Determine if building static or shared library
@@ -34,10 +34,19 @@ echo "Creating faac build directory..."
 mkdir -p "$BUILD_DIR"
 cd "$BUILD_DIR"
 
-# Clone faac if not already present
+# Clone faac if not already present. A checkout from a different remote (the
+# 2.x repo) is discarded: it has no faac-3 tag and would fail the checkout.
+if [[ -d "$FAAC_DIR/.git" ]]; then
+    have_remote="$(git -C "$FAAC_DIR" remote get-url origin 2>/dev/null || true)"
+    if [[ "$have_remote" != "$FAAC_REPO" ]]; then
+        echo "faac checkout is from ${have_remote:-an unknown remote}, re-cloning..."
+        rm -rf "$FAAC_DIR"
+    fi
+fi
+
 if [[ ! -d "$FAAC_DIR" ]]; then
     echo "Cloning faac..."
-    git clone "$FAAC_REPO"
+    git clone "$FAAC_REPO" "$FAAC_DIR"
 else
     echo "faac directory exists, using existing version..."
 fi

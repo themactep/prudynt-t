@@ -52,6 +52,12 @@ int IMPFramesource::init() {
   int auto_buffers = std::max(2, (stream->fps + 9) / 10);
   long frame_bytes =
       static_cast<long>(stream->width) * stream->height * 3 / 2; // NV12
+  if (stream->width <= 0 || stream->height <= 0 || frame_bytes <= 0) {
+    LOG_ERROR("Channel " << chnNr << ": invalid stream geometry "
+                         << stream->width << "x" << stream->height
+                         << "; aborting framesource init");
+    return -1;
+  }
   long ram_budget = get_total_ram_bytes() * 15 / 100;
   int mem_cap = std::max(2, static_cast<int>(ram_budget / frame_bytes));
   int min_bufs;

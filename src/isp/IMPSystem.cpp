@@ -486,7 +486,10 @@ int IMPSystem::init() {
 #endif
 
   ret = IMP_ISP_Open();
-  LOG_DEBUG_OR_ERROR_AND_EXIT(ret, "IMP_ISP_Open()");
+  if (ret != 0) {
+    LOG_ERROR("IMP_ISP_Open() failed: " << ret);
+    return ret;
+  }
 
   /* sensor */
   sinfo = create_sensor_info(cfg->sensor.model);
@@ -494,10 +497,16 @@ int IMPSystem::init() {
   cleanup_stale_t23_isp_state(sinfo);
 #endif
   ret = add_sensor_with_retry(sinfo);
-  LOG_DEBUG_OR_ERROR_AND_EXIT(ret, "hal::isp::add_sensor(&sinfo)");
+  if (ret != 0) {
+    LOG_ERROR("hal::isp::add_sensor(&sinfo) failed: " << ret);
+    return ret;
+  }
 
   ret = hal::isp::enable_sensor(&sinfo);
-  LOG_DEBUG_OR_ERROR_AND_EXIT(ret, "hal::isp::enable_sensor(&sinfo)");
+  if (ret != 0) {
+    LOG_ERROR("hal::isp::enable_sensor(&sinfo) failed: " << ret);
+    return ret;
+  }
 
   // Wait for sensor to initialize and populate procfs files
   // Some sensors (like sc3332) need time after enable before procfs is ready
@@ -519,10 +528,16 @@ int IMPSystem::init() {
 
   /* system */
   ret = IMP_System_Init();
-  LOG_DEBUG_OR_ERROR_AND_EXIT(ret, "IMP_System_Init()");
+  if (ret != 0) {
+    LOG_ERROR("IMP_System_Init() failed: " << ret);
+    return ret;
+  }
 
   ret = IMP_ISP_EnableTuning();
-  LOG_DEBUG_OR_ERROR_AND_EXIT(ret, "IMP_ISP_EnableTuning()");
+  if (ret != 0) {
+    LOG_ERROR("IMP_ISP_EnableTuning() failed: " << ret);
+    return ret;
+  }
 
 #if !defined(NO_TUNINGS)
   ret = hal::isp::set_contrast(static_cast<unsigned char>(cfg->image.contrast));
