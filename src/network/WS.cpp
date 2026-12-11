@@ -1774,10 +1774,11 @@ static void send_mp4_init(lws_sorted_usec_list_t *sul) {
       // Try to retrieve FAAC config by creating a temporary faac encoder
       faac_params fparams;
       if (faac_params_init_compat(&fparams) == FAAC_OK) {
-        fparams.sample_rate  = cfg->audio.mic_sample_rate();
-        fparams.num_channels = cfg->audio.force_stereo ? 2 : 1;
-        fparams.bit_rate     = cfg->audio.mic_bitrate_kbps() * 1000;
-        fparams.object_type  = FAAC_OBJ_LOW;
+        int channels = cfg->audio.force_stereo ? 2 : 1;
+        fparams.sample_rate = cfg->audio.mic_sample_rate();
+        fparams.channels = channels;
+        fparams.bit_rate = cfg->audio.mic_bitrate_kbps() * 1000 * channels;
+        fparams.object_type = FAAC_OBJ_LC;
         faac_encoder *fh = nullptr;
         if (faac_encoder_open(&fparams, &fh) == FAAC_OK) {
           const uint8_t *asc_buf = nullptr;
@@ -1817,10 +1818,11 @@ static void send_mp4_init(lws_sorted_usec_list_t *sul) {
       // Try to retrieve FAAC config by creating a temporary faac encoder
       faac_params fparams;
       if (faac_params_init_compat(&fparams) == FAAC_OK) {
-        fparams.sample_rate  = cfg->audio.mic_sample_rate();
-        fparams.num_channels = cfg->audio.force_stereo ? 2 : 1;
-        fparams.bit_rate     = cfg->audio.mic_bitrate_kbps() * 1000;
-        fparams.object_type  = FAAC_OBJ_LOW;
+        int channels = cfg->audio.force_stereo ? 2 : 1;
+        fparams.sample_rate = cfg->audio.mic_sample_rate();
+        fparams.channels = channels;
+        fparams.bit_rate = cfg->audio.mic_bitrate_kbps() * 1000 * channels;
+        fparams.object_type = FAAC_OBJ_LC;
         faac_encoder *fh = nullptr;
         if (faac_encoder_open(&fparams, &fh) == FAAC_OK) {
           const uint8_t *asc_buf = nullptr;
