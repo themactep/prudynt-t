@@ -504,6 +504,12 @@ int main(int argc, const char *argv[]) {
 
   if (!imp_system) {
     imp_system = IMPSystem::createNew();
+    if (!imp_system) {
+      LOG_ERROR("IMP system initialization failed; refusing to start streams "
+                "(check that the ISP and sensor modules are loaded)");
+      join_signal_thread(true);
+      return 1;
+    }
   }
 
   bool mic_is_digital = cfg && cfg->audio.mic_is_digital;
