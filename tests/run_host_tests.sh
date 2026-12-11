@@ -69,3 +69,7 @@ else
 fi
 "$out/stdinguard"
 "$out/stdinguard" closed
+
+echo "== test_rtsp_send_queue"
+$CXX -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_rtsp_send_queue.cpp -o "$out/sendqueue"
+"$out/sendqueue"
