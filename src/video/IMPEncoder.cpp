@@ -273,7 +273,12 @@ void IMPEncoder::initProfile() {
     switch (rcMode) {
     case ENC_RC_MODE_FIXQP:
       rcAttr->attrRcMode.rcMode = ENC_RC_MODE_FIXQP;
+#if defined(PLATFORM_T32)
+      rcAttr->attrRcMode.attrH264FixQp.IQp = 42;
+      rcAttr->attrRcMode.attrH264FixQp.PQp = 42;
+#else
       rcAttr->attrRcMode.attrH264FixQp.qp = 42;
+#endif
       break;
     case ENC_RC_MODE_CBR:
       rcAttr->attrRcMode.rcMode = ENC_RC_MODE_CBR;
@@ -281,10 +286,12 @@ void IMPEncoder::initProfile() {
       rcAttr->attrRcMode.attrH264Cbr.maxQp = 45;
       rcAttr->attrRcMode.attrH264Cbr.minQp = 15;
       rcAttr->attrRcMode.attrH264Cbr.iBiasLvl = 0;
+#if !defined(PLATFORM_T32)
       rcAttr->attrRcMode.attrH264Cbr.frmQPStep = 3;
       rcAttr->attrRcMode.attrH264Cbr.gopQPStep = 15;
       rcAttr->attrRcMode.attrH264Cbr.adaptiveMode = false;
       rcAttr->attrRcMode.attrH264Cbr.gopRelation = false;
+#endif
       break;
     case ENC_RC_MODE_VBR:
       rcAttr->attrRcMode.rcMode = ENC_RC_MODE_VBR;
@@ -295,9 +302,11 @@ void IMPEncoder::initProfile() {
       rcAttr->attrRcMode.attrH264Vbr.iBiasLvl = 0;
       rcAttr->attrRcMode.attrH264Vbr.changePos = 80;
       rcAttr->attrRcMode.attrH264Vbr.qualityLvl = 2;
+#if !defined(PLATFORM_T32)
       rcAttr->attrRcMode.attrH264Vbr.frmQPStep = 3;
       rcAttr->attrRcMode.attrH264Vbr.gopQPStep = 15;
       rcAttr->attrRcMode.attrH264Vbr.gopRelation = false;
+#endif
       break;
     case ENC_RC_MODE_SMART:
       rcAttr->attrRcMode.rcMode = ENC_RC_MODE_SMART;
@@ -308,9 +317,11 @@ void IMPEncoder::initProfile() {
       rcAttr->attrRcMode.attrH264Smart.iBiasLvl = 0;
       rcAttr->attrRcMode.attrH264Smart.changePos = 80;
       rcAttr->attrRcMode.attrH264Smart.qualityLvl = 2;
+#if !defined(PLATFORM_T32)
       rcAttr->attrRcMode.attrH264Smart.frmQPStep = 3;
       rcAttr->attrRcMode.attrH264Smart.gopQPStep = 15;
       rcAttr->attrRcMode.attrH264Smart.gopRelation = false;
+#endif
       break;
     case ENC_RC_MODE_INV:
       break;
