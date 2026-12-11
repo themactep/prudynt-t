@@ -79,8 +79,10 @@ static int cmd_json(int argc, char **argv, bool runtime) {
     return 2;
   }
 
-  // Allow bare JSON body or prefixed with the transport verb
-  if (!payload.empty() && payload[0] == '{') {
+  // Allow bare JSON body or prefixed with the transport verb. A bare body is
+  // read as plain JSON by the server, so the runtime transport always sends
+  // its verb: imp-control and microphone pass bodies that start with '{'.
+  if (!runtime && !payload.empty() && payload[0] == '{') {
     // write JSON directly
     (void)write(fd, payload.c_str(), payload.size());
   } else {
