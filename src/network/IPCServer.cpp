@@ -546,10 +546,25 @@ int IPCServer::handle_client(int fd) {
     return 0;
 
   // Determine command
-  if (starts_with(req, "JSON ") || req[0] == '{') {
-    const char *json = req[0] == '{' ? req.c_str() : (req.c_str() + 5);
+  // RUNTIME applies a payload to the running process without staging it for
+  // persistence. Plain JSON keeps accumulating in the dirty set: that is how
+  // the web UI stages page edits for an explicit save_config.
+  const bool runtime_only = starts_with(req, "RUNTIME ");
+  if (starts_with(req, "JSON ") || req[0] == '{' || runtime_only) {
+    const char *json;
+    if (runtime_only)
+      json = req.c_str() + 8;
+    else if (req[0] == '{')
+      json = req.c_str();
+    else
+      json = req.c_str() + 5;
     std::string resp;
-    if (process_json_with_jct(json, resp)) {
+    if (runtime_only && cfg)
+      cfg->set_runtime_only(true);
+    const bool ok = process_json_with_jct(json, resp);
+    if (runtime_only && cfg)
+      cfg->set_runtime_only(false);
+    if (ok) {
       write(fd, resp.c_str(), resp.size());
       write(fd, "\n", 1);
     } else {

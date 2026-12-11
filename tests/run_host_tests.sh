@@ -35,3 +35,31 @@ $CXX -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_msgchannel.cpp -o "$out/m
 echo "== test_segment_name"
 $CXX -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_segment_name.cpp -o "$out/segname"
 "$out/segname"
+
+echo "== test_start_gate"
+$CXX -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_start_gate.cpp -pthread -o "$out/startgate"
+"$out/startgate"
+
+echo "== test_start_thread"
+$CXX -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_start_thread.cpp -pthread -o "$out/startthread"
+"$out/startthread"
+
+echo "== test_stdin_guard"
+if [ "$(uname)" = Linux ]; then
+  # A stand-in for libimp, linked the way the camera builds link it.
+  ${CC:-cc} -Wall -Wextra -Werror -fPIC -c tests/fake_imp_close.c -o "$out/fakeimp.o"
+  ${CC:-cc} -shared "$out/fakeimp.o" -o "$out/libfakeimp.so"
+  ar rcs "$out/libfakeimp.a" "$out/fakeimp.o"
+  $CXX -std=c++20 -Wall -Wextra -Werror -Isrc -DWITH_FAKE_LIB tests/test_stdin_guard.cpp \
+    src/core/stdin_guard.cpp -L"$out" -lfakeimp -Wl,-rpath,"$out" -ldl -o "$out/stdinguard"
+  $CXX -std=c++20 -Wall -Wextra -Werror -Isrc -DWITH_FAKE_LIB tests/test_stdin_guard.cpp \
+    src/core/stdin_guard.cpp "$out/libfakeimp.a" -static -o "$out/stdinguard_static"
+  "$out/stdinguard_static"
+  "$out/stdinguard_static" closed
+else
+  # macOS binds a library's close() to libSystem, so only the direct case.
+  $CXX -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_stdin_guard.cpp \
+    src/core/stdin_guard.cpp -Wno-deprecated-declarations -o "$out/stdinguard"
+fi
+"$out/stdinguard"
+"$out/stdinguard" closed

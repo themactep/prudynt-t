@@ -115,6 +115,7 @@ void RTSP::addSubsession(int chnNr, _stream &stream) {
         }
         server_->addAudioStream(0, acfg, global_audio[0]);
         audioConfigured_ = true;
+        global_rtsp_audio_registered.store(true, std::memory_order_relaxed);
         LOG_INFO("Audio: " << acfg.codec << " " << acfg.sampleRate << "Hz pt="
                  << static_cast<int>(acfg.payloadType));
     }
@@ -126,6 +127,7 @@ void RTSP::start() {
     // every restart appends another copy of the stream and backchannel lists.
     server_->resetRegistrations();
     audioConfigured_ = false;
+    global_rtsp_audio_registered.store(false, std::memory_order_relaxed);
 
     // -- Configure server -----------------------------------------------
     std::string streamName = std::string(cfg->rtsp.name) + " (" + BUILD_COMMIT + ")";

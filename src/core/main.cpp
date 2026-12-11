@@ -4,6 +4,7 @@
 #include "audio/BackchannelWorker.hpp"
 #include "config/Config.hpp"
 #include "core/crash_handler.hpp"
+#include "core/stdin_guard.hpp"
 #include "audio/IMPBackchannel.hpp"
 #include "isp/IMPSystem.hpp"
 #include "isp/ImagingControl.hpp"
@@ -58,7 +59,7 @@ bool global_restart_rtsp = false;
 bool global_restart_video = false;
 bool global_restart_audio = false;
 bool global_main_thread_signal = false;
-bool global_motion_thread_signal = false;
+std::atomic<bool> global_motion_thread_signal{false};
 std::atomic<char> global_rtsp_thread_signal{1};
 std::atomic<int> global_rtsp_clients{0};
 
@@ -359,6 +360,9 @@ static void start_got_watchdog() {
 }
 
 int main(int argc, const char *argv[]) {
+  // Before anything opens a descriptor or starts a thread.
+  const bool stdin_reserved = reserve_stdin();
+
 #if defined(__UCLIBC__) || defined(__GLIBC__)
   // Serve large, short-lived buffers (IDR NALs, JPEG frame copies, fMP4
   // fragments; typically 64-300 KiB) from mmap so they go straight back to
@@ -410,6 +414,8 @@ int main(int argc, const char *argv[]) {
   }
 
   install_crash_handler();
+  if (!stdin_reserved)
+    LOG_ERROR("Could not hold descriptor 0 on /dev/null");
 
   sigemptyset(&shutdown_signal_set);
   sigaddset(&shutdown_signal_set, SIGINT);
@@ -582,6 +588,8 @@ int main(int argc, const char *argv[]) {
       // before creating channels. A hot video restart must do the same
       // sweep, or the next CreateChn can fault on the stale state.
       IMPEncoder::precleanT23();
+      LOG_INFO(
+          "stray close(0) calls ignored so far: " << ignored_stdin_closes());
 
       if (cfg->stream0.enabled) {
         start_video(0);
@@ -620,11 +628,14 @@ int main(int argc, const char *argv[]) {
       }
 
       if (cfg->motion.enabled) {
-        int ret = pthread_create(&motion_thread, nullptr, Motion::run, &motion);
+        int ret = WorkerUtils::startThread(
+            motion_thread, global_motion_thread_signal, Motion::run, &motion);
         LOG_DEBUG_OR_ERROR(ret, "create motion thread");
       }
 
       /* daynight photosensing thread removed - use daynightd daemon */
+
+      JPEGWorker::allow_starts();
     }
 
     // Apply persisted privacy state on first startup (before RTSP goes live)
@@ -679,6 +690,10 @@ int main(int argc, const char *argv[]) {
     // first corrupts encoder state and causes subsequent IMP calls to
     // block indefinitely.
     if (global_restart_video) {
+      // A JPEG worker started after this point would miss the stop below and
+      // keep using channels that are about to be destroyed.
+      JPEGWorker::block_starts();
+
       // stop motion thread
       if (global_motion_thread_signal) {
         global_motion_thread_signal = false;
@@ -693,6 +708,69 @@ int main(int argc, const char *argv[]) {
         LOG_DEBUG_OR_ERROR(ret, "join osd thread");
       }
 
+#if defined(PLATFORM_T23)
+      // Stop the encoders in two phases. On T23, destroying one channel
+      // while another still encodes leaves the survivor's encoder stuck
+      // (DisableChn times out, DestroyGroup never returns), so every encoder,
+      // video and JPEG, stops taking pictures before any channel is torn
+      // down. Shutdown keeps the old path.
+      bool stopping[NUM_VIDEO_CHANNELS] = {};
+      bool held[NUM_VIDEO_CHANNELS] = {};
+      bool jpeg_held[NUM_JPEG_CHANNELS] = {};
+      for (int chn = 0; chn < NUM_VIDEO_CHANNELS; ++chn) {
+        if (!global_video[chn]->imp_encoder)
+          continue;
+        stopping[chn] = true;
+        // Only a worker inside its run loop reaches the hand-off.
+        if (shutting_down || !global_video[chn]->running)
+          continue;
+        held[chn] = true;
+        global_video[chn]->hold_teardown = true;
+        global_video[chn]->running = false;
+        global_video[chn]->should_grab_frames.notify_one();
+      }
+      for (int j = 0; j < NUM_JPEG_CHANNELS; ++j) {
+        if (shutting_down || !global_jpeg[j]->imp_encoder ||
+            !global_jpeg[j]->running)
+          continue;
+        jpeg_held[j] = true;
+        global_jpeg[j]->hold_teardown = true;
+        global_jpeg[j]->running = false;
+        global_jpeg[j]->should_grab_frames.notify_one();
+      }
+      for (int chn = 0; chn < NUM_VIDEO_CHANNELS; ++chn) {
+        if (held[chn])
+          global_video[chn]->recv_stopped.acquire();
+      }
+      for (int j = 0; j < NUM_JPEG_CHANNELS; ++j) {
+        if (jpeg_held[j])
+          global_jpeg[j]->recv_stopped.acquire();
+      }
+      // JPEG channels are registered in the video groups: destroy them
+      // before their group goes, or the JPEG worker faults in libimp.
+      for (int j = 0; j < NUM_JPEG_CHANNELS; ++j) {
+        if (!jpeg_held[j])
+          continue;
+        global_jpeg[j]->hold_teardown = false;
+        global_jpeg[j]->teardown_go.release();
+        int ret = pthread_join(global_jpeg[j]->thread, NULL);
+        LOG_DEBUG("join jpeg[" << j << "] done, ret=" << ret);
+      }
+      for (int chn = 0; chn < NUM_VIDEO_CHANNELS; ++chn) {
+        if (!stopping[chn])
+          continue;
+        if (held[chn]) {
+          global_video[chn]->hold_teardown = false;
+          global_video[chn]->teardown_go.release();
+        } else {
+          global_video[chn]->running = false;
+          global_video[chn]->should_grab_frames.notify_one();
+        }
+        LOG_DEBUG("waiting for stream" << chn << " thread to exit...");
+        int ret = pthread_join(global_video[chn]->thread, NULL);
+        LOG_DEBUG("join stream" << chn << " done, ret=" << ret);
+      }
+#else
       // stop stream0
       if (global_video[0]->imp_encoder) {
         global_video[0]->running = false;
@@ -710,6 +788,7 @@ int main(int argc, const char *argv[]) {
         int ret = pthread_join(global_video[1]->thread, NULL);
         LOG_DEBUG("join stream1 done, ret=" << ret);
       }
+#endif
 
       // stop jpeg (after video --- safe to disable framesource now)
       if (global_jpeg[0]->imp_encoder) {

@@ -1394,6 +1394,14 @@ void VideoWorker::run() {
           global_video[encChn]->imp_framesource->enable();
         IMP_Encoder_StartRecvPic(encChn);
         IMP_Encoder_RequestIDR(encChn);
+        // StopRecvPic leaves the encoded frames in the channel buffer. Drop
+        // them so a resumed stream starts live instead of replaying frames
+        // buffered while it was paused.
+        int flush_ret = IMP_Encoder_FlushStream(encChn);
+        if (flush_ret != 0) {
+          LOG_WARN("stream" << encChn << ": IMP_Encoder_FlushStream("
+                            << encChn << ") failed: " << flush_ret);
+        }
         global_video[encChn]->encoder_paused = false;
         LOG_INFO("stream" << encChn << ": encoder resumed");
       }
@@ -1484,8 +1492,12 @@ void *VideoWorker::thread_entry(void *arg) {
 
   LOG_DEBUG("VideoWorker ch" << encChn << " run loop exited, cleaning up...");
 
+  const bool held = global_video[encChn]->hold_teardown.load();
+
 #if defined(PLATFORM_T23)
-  if (global_shutdown_requested.load(std::memory_order_relaxed)) {
+  // A held worker is part of a hot restart: main waits for it, so it must
+  // reach the hand-off below even if a shutdown came in meanwhile.
+  if (!held && global_shutdown_requested.load(std::memory_order_relaxed)) {
     LOG_WARN("T23 shutdown: skipping video teardown for channel " << encChn);
     return 0;
   }
@@ -1493,6 +1505,11 @@ void *VideoWorker::thread_entry(void *arg) {
 
   ret = IMP_Encoder_StopRecvPic(encChn);
   LOG_DEBUG("IMP_Encoder_StopRecvPic(" << encChn << ") = " << ret);
+
+  if (held) {
+    global_video[encChn]->recv_stopped.release();
+    global_video[encChn]->teardown_go.acquire();
+  }
 
   if (global_video[encChn]->imp_framesource) {
     global_video[encChn]->imp_framesource->disable();

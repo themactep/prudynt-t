@@ -49,7 +49,8 @@ static bool write_full(int fd, const void *data, size_t len) {
   return true;
 }
 
-static int cmd_json(int argc, char **argv) {
+// runtime: apply without staging the values for the next persist.
+static int cmd_json(int argc, char **argv, bool runtime) {
   std::string payload;
   if (argc >= 1 && strcmp(argv[0], "-") == 0) {
     // read from stdin
@@ -78,12 +79,14 @@ static int cmd_json(int argc, char **argv) {
     return 2;
   }
 
-  // Allow bare JSON body or prefixed with JSON
-  if (!payload.empty() && payload[0] == '{') {
+  // Allow bare JSON body or prefixed with the transport verb. A bare body is
+  // read as plain JSON by the server, so the runtime transport always sends
+  // its verb: imp-control and microphone pass bodies that start with '{'.
+  if (!runtime && !payload.empty() && payload[0] == '{') {
     // write JSON directly
     (void)write(fd, payload.c_str(), payload.size());
   } else {
-    std::string line = "JSON ";
+    std::string line = runtime ? "RUNTIME " : "JSON ";
     line += payload;
     line += "\n";
     (void)write(fd, line.c_str(), line.size());
@@ -244,11 +247,12 @@ static void usage(const char *prog) {
   fprintf(stderr,
           "Usage:\n"
           "  %s json <json-string>|-     # read stdin with '-'\n"
+          "  %s runtime <json-string>|-  # same, not staged for persistence\n"
           "  %s events                   # newline-delimited JSON events\n"
           "  %s snapshot [-c CH] [-q Q]  # writes a single JPEG to stdout\n"
           "  %s mjpeg [-c CH] [-q Q] [-f F] [-w W] [-h H]\n"
           "                              # multipart MJPEG (server-side)\n",
-          prog, prog, prog, prog);
+          prog, prog, prog, prog, prog);
 }
 
 int main(int argc, char **argv) {
@@ -258,7 +262,9 @@ int main(int argc, char **argv) {
   }
   const char *cmd = argv[1];
   if (strcmp(cmd, "json") == 0) {
-    return cmd_json(argc - 2, argv + 2);
+    return cmd_json(argc - 2, argv + 2, false);
+  } else if (strcmp(cmd, "runtime") == 0) {
+    return cmd_json(argc - 2, argv + 2, true);
   } else if (strcmp(cmd, "snapshot") == 0) {
     return cmd_snapshot(argc - 2, argv + 2);
   } else if (strcmp(cmd, "mjpeg") == 0) {

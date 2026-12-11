@@ -818,7 +818,17 @@ bool CFG::readConfig() {
   return true;
 }
 
+namespace {
+// Per-thread: every IPC client is handled in its own thread.
+thread_local bool t_runtime_only = false;
+} // namespace
+
+void CFG::set_runtime_only(bool on) { t_runtime_only = on; }
+
 void CFG::mark_dirty_path(const std::string &path) {
+  // Runtime-only callers must not leave a path behind for the next persist.
+  if (t_runtime_only)
+    return;
   dirty_ = true;
   std::lock_guard<std::mutex> lock(configMutex);
   dirty_paths_.insert(path);
@@ -866,15 +876,17 @@ static bool set_nested_json(JsonValue *root, const std::string &path,
   return add_to_object(current, segments.back().c_str(), clone) != 0;
 }
 
-bool CFG::persist_locked() {
+// Fold the given paths from the in-memory view into the user layer and
+// republish the consolidated view. Caller holds configMutex.
+bool CFG::persist_paths_locked(const std::vector<std::string> &paths) {
   if (!jsonConfig) {
-    LOG_ERROR("CFG::persist_locked() - jsonConfig is null");
+    LOG_ERROR("CFG::persist_paths_locked() - jsonConfig is null");
     return false;
   }
 
-  // Start from what is already on disk and fold in only the paths changed
-  // since the last persist.  Re-applying every config item would otherwise
-  // pin sensor geometry and other derived defaults in the user layer.
+  // Start from what is already on disk and fold in only the given paths.
+  // Re-applying every config item would otherwise pin sensor geometry and
+  // other derived defaults in the user layer.
   JsonValue *layer = nullptr;
   if (fs::exists(userFilePath)) {
     JsonValue *existing = load_config(userFilePath.c_str());
@@ -886,17 +898,17 @@ bool CFG::persist_locked() {
   if (!layer)
     layer = create_json_value(JSON_OBJECT);
 
-  for (const auto &path : dirty_paths_) {
+  for (const auto &path : paths) {
     JsonValue *value = get_nested_item(jsonConfig, path.c_str());
     if (value)
       set_nested_json(layer, path, value);
   }
 
   bool ok = true;
-  if (!dirty_paths_.empty()) {
+  if (!paths.empty()) {
     ok = save_config(userFilePath.c_str(), layer) != 0;
     if (!ok)
-      LOG_ERROR("CFG::persist_locked() - failed to save user layer "
+      LOG_ERROR("CFG::persist_paths_locked() - failed to save user layer "
                 << userFilePath);
   }
 
@@ -905,19 +917,34 @@ bool CFG::persist_locked() {
   if (core) {
     merge_json_into(&core, layer);
     if (save_config(runtimePath.c_str(), core) == 0)
-      LOG_WARN("CFG::persist_locked() - failed to refresh " << runtimePath);
+      LOG_WARN("CFG::persist_paths_locked() - failed to refresh "
+               << runtimePath);
     free_json_value(core);
   } else if (save_config(runtimePath.c_str(), jsonConfig) == 0) {
-    LOG_WARN("CFG::persist_locked() - failed to refresh " << runtimePath);
+    LOG_WARN("CFG::persist_paths_locked() - failed to refresh " << runtimePath);
   }
 
   free_json_value(layer);
-  LOG_DEBUG("CFG::persist_locked() - saved " << dirty_paths_.size()
-                                             << " path(s) to " << userFilePath);
+  LOG_DEBUG("CFG::persist_paths_locked() - saved "
+            << paths.size() << " path(s) to " << userFilePath);
+  return ok;
+}
+
+bool CFG::persist_locked() {
+  std::vector<std::string> paths(dirty_paths_.begin(), dirty_paths_.end());
+  const bool ok = persist_paths_locked(paths);
   // Already under configMutex.
   dirty_ = false;
   dirty_paths_.clear();
   return ok;
+}
+
+// Persist exactly these paths, whether or not they were staged as dirty. Used
+// by config sections reachable from a runtime-only transport, where a plain
+// set must still reach the user layer.
+bool CFG::persist_paths(const std::vector<std::string> &paths) {
+  std::lock_guard<std::mutex> lock(configMutex);
+  return persist_paths_locked(paths);
 }
 
 bool CFG::persist() {

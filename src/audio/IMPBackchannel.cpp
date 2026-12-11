@@ -114,6 +114,10 @@ static int aac_decodeFrm(void * /*pDecoder*/, unsigned char *inputBuffer,
       LOG_ERROR("Thread-local AAC decode failed: "
                 << ret << " (" << decodeBytesLeft
                 << " bytes left unprocessed)");
+      // A rejected frame can leave the Helix instance in the middle of an
+      // element. Reset it so the next frame is parsed from a known state
+      // instead of whatever the bad bitstream left behind.
+      AACFlushCodec(tl_aacDecoder);
     }
     *outputLengthPtr = 0;
     return (ret == ERR_AAC_INDATA_UNDERFLOW) ? 0 : -1;

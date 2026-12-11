@@ -21,11 +21,12 @@
 // Define stub types for platforms missing IMP ISP attribute records
 // Must be before SDK headers are included
 #if defined(PLATFORM_T20) || defined(PLATFORM_T10) || defined(PLATFORM_T21) || \
-    defined(PLATFORM_T30) || defined(PLATFORM_T40) || defined(PLATFORM_T41)
+    defined(PLATFORM_T30) || defined(PLATFORM_T40) || defined(PLATFORM_T41) || \
+    defined(PLATFORM_T32)
 struct IMPISPAEAttr {};
 #endif
 
-#if defined(PLATFORM_T40) || defined(PLATFORM_T41)
+#if defined(PLATFORM_T40) || defined(PLATFORM_T41) || defined(PLATFORM_T32)
 struct IMPISPEVAttr {};
 #endif
 

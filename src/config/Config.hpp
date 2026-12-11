@@ -363,6 +363,12 @@ public:
     dirty_ = false;
     dirty_paths_.clear();
   }
+  // Transports that apply configuration without persisting it set this while
+  // they run. Their paths never reach the user layer, so a later persist from
+  // another caller cannot turn a transient runtime value into saved config.
+  // Scoped to the calling thread: every IPC client runs in its own thread, and
+  // one client must not silence another's persistence.
+  void set_runtime_only(bool on);
   void mark_dirty() {
     dirty_ = true;
     std::lock_guard<std::mutex> lock(configMutex);
@@ -370,6 +376,8 @@ public:
   }
   // Record a config path as changed so it is written to the user layer.
   void mark_dirty_path(const std::string &path);
+  // Write exactly these paths to the user layer, ignoring dirty staging.
+  bool persist_paths(const std::vector<std::string> &paths);
   // Returns the compact serialization of jsonConfig, cached until the
   // config is mutated, so repeated dump_config/subtree reads don't re-walk
   // the tree.
@@ -509,6 +517,7 @@ public:
 private:
   // Like persist(), but the caller already holds configMutex.
   bool persist_locked();
+  bool persist_paths_locked(const std::vector<std::string> &paths);
 
   std::vector<ConfigItem<bool>> boolItems{};
   std::vector<ConfigItem<const char *>> charItems{};

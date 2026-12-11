@@ -527,6 +527,9 @@ void *AudioWorker::thread_entry(void *arg) {
 
   if (global_audio[encChn]->imp_audio) {
     delete global_audio[encChn]->imp_audio;
+    // main joins the audio thread only while imp_audio is set: a stale
+    // pointer makes the next audio restart join this exited thread again.
+    global_audio[encChn]->imp_audio = nullptr;
   }
 
   return 0;

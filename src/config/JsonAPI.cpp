@@ -1,6 +1,8 @@
 #include "config/JsonAPI.hpp"
 #include "audio/AudioOutputWorker.hpp"
 #include "config/Config.hpp"
+
+#include <vector>
 #include "recording/MP4Recorder.hpp"
 #include "stream/globals.hpp"
 #include "isp/imp_hal.hpp"
@@ -542,12 +544,15 @@ void handle_audio(JsonValue *obj, std::string &out, bool &sep) {
       wrote = true;
     }
   };
-  auto add_strk_a = [&](const char *key, const char *path, bool restart_audio) {
+  auto add_strk_a = [&](const char *key, const char *path, bool rest_rtsp,
+                        bool restart_audio) {
     if (JsonValue *v = obj_get(obj, key)) {
       if (v->type == JSON_STRING && v->value.string) {
         cfg->set<const char *>(path, strdup(v->value.string));
         if (restart_audio)
           global_restart_audio = true;
+        if (rest_rtsp)
+          global_restart_rtsp = true;
       }
       add_key(out, s2, key);
       add_str(out, cfg->get<const char *>(path));
@@ -557,8 +562,16 @@ void handle_audio(JsonValue *obj, std::string &out, bool &sep) {
 
   // Input
   add_boolk_a("mic_enabled", "audio.mic_enabled", false, true);
-  add_boolk_a("mic_hq", "audio.mic_hq", false, true);
-  add_strk_a("mic_format", "audio.mic_format", true);
+  // RTSP registers the mic stream only when it starts. Enabling a mic it
+  // started without needs an RTSP restart for new sessions to get a track.
+  if (JsonValue *v = obj_get(obj, "mic_enabled");
+      v && v->type == JSON_BOOL && v->value.boolean &&
+      !global_rtsp_audio_registered.load(std::memory_order_relaxed))
+    global_restart_rtsp = true;
+  // Format, rate and channel count are advertised in the SDP: restart RTSP
+  // with the audio so new sessions get the stream as it is now encoded.
+  add_boolk_a("mic_hq", "audio.mic_hq", true, true);
+  add_strk_a("mic_format", "audio.mic_format", true, true);
 
   // mic_vol - apply immediately without restart
   if (JsonValue *v = obj_get(obj, "mic_vol")) {
@@ -647,7 +660,7 @@ void handle_audio(JsonValue *obj, std::string &out, bool &sep) {
   add_int("mic_agc_target_level_dbfs", "audio.mic_agc_target_level_dbfs", true);
   add_int("mic_agc_compression_gain_db", "audio.mic_agc_compression_gain_db",
           true);
-  add_boolk_a("force_stereo", "audio.force_stereo", false, true);
+  add_boolk_a("force_stereo", "audio.force_stereo", true, true);
   // Output
   add_boolk_a("spk_enabled", "audio.spk_enabled", true, true);
 
@@ -691,10 +704,15 @@ void handle_motion(JsonValue *obj, std::string &out, bool &sep) {
   add_key(out, sep, "motion", "{");
   bool s2 = false;
   bool wrote = false;
-  auto add_int = [&](const char *key, const char *path) {
+  auto add_int = [&](const char *key, const char *path,
+                     bool restart_video_on_change = false) {
     if (JsonValue *v = obj_get(obj, key)) {
-      if (v->type == JSON_NUMBER)
-        cfg->set<int>(path, (int)v->value.number.integer);
+      if (v->type == JSON_NUMBER) {
+        int next = (int)v->value.number.integer;
+        if (restart_video_on_change && cfg->get<int>(path) != next)
+          global_restart_video = true;
+        cfg->set<int>(path, next);
+      }
       add_key(out, s2, key);
       add_num(out, cfg->get<int>(path));
       wrote = true;
@@ -731,7 +749,7 @@ void handle_motion(JsonValue *obj, std::string &out, bool &sep) {
   add_int("init_time_s", "motion.init_time_s");
   add_int("min_time_s", "motion.min_time_s");
   add_int("ivs_polling_timeout_ms", "motion.ivs_polling_timeout_ms");
-  add_int("sensitivity", "motion.sensitivity");
+  add_int("sensitivity", "motion.sensitivity", true);
   add_int("skip_frame_count", "motion.skip_frame_count");
   add_int("frame_width", "motion.frame_width");
   add_int("frame_height", "motion.frame_height");
@@ -855,10 +873,30 @@ void handle_privacy(JsonValue *obj, std::string &out, bool &sep) {
     }
   }
 
+  // startup: the value the cover is built from at boot. This is the saved
+  // config key, not the live cover, so setting it must not touch the streams.
+  if (JsonValue *v = obj_get(obj, "startup")) {
+    if (v->type == JSON_BOOL) {
+      cfg->set<bool>("privacy.enabled", v->value.boolean != 0);
+      cfg->persist_paths({"privacy.enabled"});
+      add_key(out, s2, "startup");
+      add_bool(out, cfg->privacy.enabled);
+      wrote = true;
+    } else if (v->type == JSON_NULL) {
+      add_key(out, s2, "startup");
+      add_bool(out, cfg->privacy.enabled);
+      wrote = true;
+    }
+  }
+
   // save_state: persist runtime toggles to config
   if (JsonValue *v = obj_get(obj, "save_state")) {
     if (v->type == JSON_BOOL) {
-      cfg->privacy.save_state = v->value.boolean != 0;
+      // Through the item table, then written explicitly: this section is
+      // reachable from the runtime-only transport, where a plain set is not
+      // staged for the next persist.
+      cfg->set<bool>("privacy.save_state", v->value.boolean != 0);
+      cfg->persist_paths({"privacy.save_state"});
       add_key(out, s2, "save_state");
       add_bool(out, cfg->privacy.save_state);
       wrote = true;

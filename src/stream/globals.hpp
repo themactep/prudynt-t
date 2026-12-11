@@ -115,6 +115,10 @@ struct jpeg_stream {
   std::atomic<bool> running; // set to false to make jpeg_grabber thread exit
   std::atomic<bool> active{false};
   bool encoder_paused = false; // encoder idled while no jpeg requests
+  // Two-phase hot restart, as in video_stream.
+  std::atomic<bool> hold_teardown{false};
+  binary_semaphore_compat recv_stopped{0};
+  binary_semaphore_compat teardown_go{0};
   pthread_t thread;
   IMPEncoder *imp_encoder;
   std::condition_variable should_grab_frames;
@@ -210,6 +214,12 @@ struct video_stream {
   std::function<void(void)> onDataCallback;
   bool run_for_jpeg; // see comment in audio_stream
   bool encoder_paused = false; // encoder idled while no subscribers
+  // Two-phase hot restart: with hold_teardown set, the worker posts
+  // recv_stopped once its encoder takes no more pictures and waits for
+  // teardown_go before destroying anything.
+  std::atomic<bool> hold_teardown{false};
+  binary_semaphore_compat recv_stopped{0};
+  binary_semaphore_compat teardown_go{0};
   std::atomic<bool> bootstrap_requested{false};
   std::atomic<bool> hasDataCallback; // see comment in audio_stream
   std::atomic<int> consumers{0};
@@ -307,7 +317,7 @@ extern bool global_restart_audio;
 extern bool global_osd_thread_signal;
 extern bool global_reload_osd;
 extern bool global_main_thread_signal;
-extern bool global_motion_thread_signal;
+extern std::atomic<bool> global_motion_thread_signal;
 extern std::atomic<char> global_rtsp_thread_signal;
 extern std::atomic<int> global_rtsp_clients;
 
@@ -329,6 +339,11 @@ extern std::atomic<bool> global_shutdown_requested;
 // so that a START command over the control FIFO does not require an
 // external streaming client.
 extern std::atomic<bool> global_force_video_active;
+
+// True while RTSP advertises the mic stream. The RTSP thread sets it when it
+// registers the audio track and clears it when it drops its registrations.
+// A mic enabled while it is false has no track to reach new sessions.
+extern std::atomic<bool> global_rtsp_audio_registered;
 
 // hasDataCallback must mean "at least one consumer is attached", not "the last
 // consumer that happened to leave". RTSP players and HTTP fMP4/MJPEG clients
