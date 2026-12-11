@@ -862,6 +862,22 @@ void handle_privacy(JsonValue *obj, std::string &out, bool &sep) {
     }
   }
 
+  // startup: the value the cover is built from at boot. This is the saved
+  // config key, not the live cover, so setting it must not touch the streams.
+  if (JsonValue *v = obj_get(obj, "startup")) {
+    if (v->type == JSON_BOOL) {
+      cfg->set<bool>("privacy.enabled", v->value.boolean != 0);
+      cfg->persist_paths({"privacy.enabled"});
+      add_key(out, s2, "startup");
+      add_bool(out, cfg->privacy.enabled);
+      wrote = true;
+    } else if (v->type == JSON_NULL) {
+      add_key(out, s2, "startup");
+      add_bool(out, cfg->privacy.enabled);
+      wrote = true;
+    }
+  }
+
   // save_state: persist runtime toggles to config
   if (JsonValue *v = obj_get(obj, "save_state")) {
     if (v->type == JSON_BOOL) {
