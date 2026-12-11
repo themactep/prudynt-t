@@ -729,6 +729,20 @@ void OSD::renderTimestamp(const char *text) {
 
 #endif // USE_OSD_FONT_LIBSCHRIFT
 
+bool OSD::getBurninRect(int &x, int &y, int &w, int &h) const {
+  if (!cfg || !cfg->osd.burnin.enabled)
+    return false;
+  if (cfg->osd.burnin.substream_disabled && is_substream_)
+    return false;
+  if (!ts_region_created_ || ts_width_ == 0 || ts_height_ == 0)
+    return false;
+  x = ts_margin_;
+  y = ts_margin_;
+  w = ts_width_;
+  h = ts_height_;
+  return true;
+}
+
 void OSD::updateTimestampOverlay() {
   char base[64];
   const char *fmt = (cfg && cfg->osd.burnin.format && cfg->osd.burnin.format[0])

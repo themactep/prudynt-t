@@ -56,6 +56,13 @@ public:
   std::string getSEIJson();
   std::string getPlaintextInfo();
 
+#ifdef OSD_BURN_TIMESTAMP
+  // Return the rendered burn-in timestamp region in encoder pixels.
+  // Returns false when the timestamp is not drawn on this stream or the
+  // region has not been created yet.
+  bool getBurninRect(int &x, int &y, int &w, int &h) const;
+#endif
+
   int startup_delay_ticks{0};
   bool is_started = false;
 

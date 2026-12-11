@@ -691,10 +691,15 @@ void handle_motion(JsonValue *obj, std::string &out, bool &sep) {
   add_key(out, sep, "motion", "{");
   bool s2 = false;
   bool wrote = false;
-  auto add_int = [&](const char *key, const char *path) {
+  auto add_int = [&](const char *key, const char *path,
+                     bool restart_video_on_change = false) {
     if (JsonValue *v = obj_get(obj, key)) {
-      if (v->type == JSON_NUMBER)
-        cfg->set<int>(path, (int)v->value.number.integer);
+      if (v->type == JSON_NUMBER) {
+        int next = (int)v->value.number.integer;
+        if (restart_video_on_change && cfg->get<int>(path) != next)
+          global_restart_video = true;
+        cfg->set<int>(path, next);
+      }
       add_key(out, s2, key);
       add_num(out, cfg->get<int>(path));
       wrote = true;
@@ -731,7 +736,7 @@ void handle_motion(JsonValue *obj, std::string &out, bool &sep) {
   add_int("init_time_s", "motion.init_time_s");
   add_int("min_time_s", "motion.min_time_s");
   add_int("ivs_polling_timeout_ms", "motion.ivs_polling_timeout_ms");
-  add_int("sensitivity", "motion.sensitivity");
+  add_int("sensitivity", "motion.sensitivity", true);
   add_int("skip_frame_count", "motion.skip_frame_count");
   add_int("frame_width", "motion.frame_width");
   add_int("frame_height", "motion.frame_height");
