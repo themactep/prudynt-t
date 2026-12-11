@@ -211,12 +211,17 @@ void VideoWorker::run() {
             .count());
   };
   constexpr uint64_t kIdrRequestIntervalMs = 250;
+  // Each encoder force-cycle re-opens the capture device and its buffers are
+  // not returned, so CreatePool() starts failing and the board runs out of
+  // memory.  Cap the attempts instead of cycling forever.
+  constexpr int kMaxEncoderRecoveryCycles = 5;
 
   uint32_t bps = 0;
   uint32_t fps = 0;
   int poll_timeout_streak = 0; // Encoder watchdog: consecutive timeouts
   uint64_t total_frames = 0; // frames produced since this loop started
   bool fs_fallback_done = false; // nrVBs=1 framesource fallback attempted
+  int recovery_cycles = 0; // bounded force-cycles since the last good frame
   unsigned long long ms = 0;
   bool run_for_jpeg = false;
   auto video_state = global_video[encChn];
@@ -530,6 +535,7 @@ void VideoWorker::run() {
       if (IMP_Encoder_PollingStream(encChn,
                                     cfg->general.imp_polling_timeout_ms) == 0) {
         poll_timeout_streak = 0;  // reset watchdog on success
+        recovery_cycles = 0;
         IMPEncoderStream stream;
         memset(&stream, 0, sizeof(stream));
         if (IMP_Encoder_GetStream(encChn, &stream, GET_STREAM_BLOCKING) != 0) {
@@ -1323,9 +1329,12 @@ void VideoWorker::run() {
               LOG_ERROR("Encoder ch" << encChn
                        << ": nrVBs=1 fallback failed (ret=" << fret << ")");
             }
-          } else {
+          } else if (recovery_cycles < kMaxEncoderRecoveryCycles) {
+            recovery_cycles++;
             LOG_WARN("Encoder ch" << encChn << ": 10 consecutive polling "
-                     "timeouts --- force-cycling encoder to recover");
+                     "timeouts --- force-cycling encoder to recover ("
+                     << recovery_cycles << "/" << kMaxEncoderRecoveryCycles
+                     << ")");
             IMP_Encoder_StopRecvPic(encChn);
             IMP_FrameSource_DisableChn(encChn);
             IMP_FrameSource_EnableChn(encChn);
@@ -1336,6 +1345,11 @@ void VideoWorker::run() {
               LOG_ERROR("Encoder ch" << encChn << ": StartRecvPic failed "
                         "during recovery");
             }
+          } else if (recovery_cycles == kMaxEncoderRecoveryCycles) {
+            recovery_cycles++;
+            LOG_ERROR("Encoder ch" << encChn << ": giving up after "
+                      << kMaxEncoderRecoveryCycles << " recovery cycles with "
+                      "no frames; not restarting the capture device again");
           }
         }
       }
