@@ -107,6 +107,26 @@ int main() {
     CHECK(no_ts.evictions() == 0);
   }
 
+  // A reader learns of a gap from the read that jumps over it.
+  {
+    MsgChannel<int> ch(2);
+    int v = 0;
+    uint64_t evicted = 99;
+    CHECK(ch.write(1));
+    CHECK(ch.read(&v, &evicted));
+    CHECK(v == 1 && evicted == 0);
+    CHECK(ch.write(2));
+    CHECK(ch.write(3));
+    CHECK(!ch.write(4)); // drops 2
+    CHECK(ch.read(&v, &evicted));
+    CHECK(v == 3 && evicted == 1);
+    CHECK(ch.read(&v, &evicted));
+    CHECK(v == 4 && evicted == 1);
+    evicted = 99;
+    CHECK(!ch.read(&v, &evicted));
+    CHECK(evicted == 99); // untouched when nothing was read
+  }
+
   if (failures == 0)
     std::printf(
         "PASS: MsgChannel count/byte/age bounds and eviction accounting\n");
