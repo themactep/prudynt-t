@@ -71,7 +71,6 @@ void Motion::detect() {
 
   write_motion_detection_state_file();
 
-  global_motion_thread_signal = true;
   bool motorMovementActive = false;
   auto motorSettleWindow =
       std::chrono::milliseconds(std::max(cfg->motion.motor_settle_ms, 0));

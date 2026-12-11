@@ -3,6 +3,7 @@
 #include "config/Config.hpp"
 #include "util/Logger.hpp"
 #include "util/WorkerUtils.hpp"
+#include "video/StartGate.hpp"
 #include "stream/globals.hpp"
 #include "isp/imp_hal.hpp"
 
@@ -23,11 +24,22 @@ JPEGWorker::~JPEGWorker() {
   LOG_DEBUG("JPEGWorker destroyed for JPEG channel index " << jpgChn);
 }
 
-bool JPEGWorker::ensure_running(int jpgChn) {
-  static std::mutex start_mutex;
-  std::lock_guard<std::mutex> start_lock(start_mutex);
+namespace {
+StartGate start_gate;
+} // namespace
 
-  if (global_shutdown_requested.load(std::memory_order_relaxed))
+void JPEGWorker::block_starts() {
+  start_gate.block();
+}
+
+void JPEGWorker::allow_starts() {
+  start_gate.allow();
+}
+
+bool JPEGWorker::ensure_running(int jpgChn) {
+  std::unique_lock<std::mutex> start_lock = start_gate.enter();
+  if (!start_lock.owns_lock() ||
+      global_shutdown_requested.load(std::memory_order_relaxed))
     return false;
 
   if (jpgChn < 0 || jpgChn >= NUM_JPEG_CHANNELS || !global_jpeg[jpgChn]) {
@@ -57,7 +69,12 @@ bool JPEGWorker::ensure_running(int jpgChn) {
   }
 
   sh.has_started.acquire();
-  return global_jpeg[jpgChn]->imp_encoder != nullptr;
+  if (!global_jpeg[jpgChn]->imp_encoder) {
+    // A worker that failed to start has returned; reclaim its thread.
+    pthread_join(global_jpeg[jpgChn]->thread, nullptr);
+    return false;
+  }
+  return true;
 }
 
 int JPEGWorker::save_jpeg_stream(int fd, IMPEncoderStream *stream) {
@@ -406,17 +423,24 @@ void *JPEGWorker::thread_entry(void *arg) {
     return nullptr;
   }
 
-  // inform main that initialization is complete
-  sh->has_started.release();
-
   ret = IMP_Encoder_StartRecvPic(global_jpeg[jpgChn]->encChn);
   LOG_DEBUG_OR_ERROR(ret, "IMP_Encoder_StartRecvPic("
                               << global_jpeg[jpgChn]->encChn << ")");
-  if (ret != 0)
-    return 0;
+  if (ret != 0) {
+    global_jpeg[jpgChn]->imp_encoder->deinit();
+    delete global_jpeg[jpgChn]->imp_encoder;
+    global_jpeg[jpgChn]->imp_encoder = nullptr;
+    sh->has_started.release();
+    return nullptr;
+  }
 
+  // running must be set before the starter is released: main may stop this
+  // worker as soon as the start is reported complete.
   global_jpeg[jpgChn]->active = true;
   global_jpeg[jpgChn]->running = true;
+
+  // inform main that initialization is complete
+  sh->has_started.release();
   JPEGWorker worker(jpgChn, impEncChn);
   worker.run();
 

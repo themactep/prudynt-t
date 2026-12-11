@@ -58,7 +58,7 @@ bool global_restart_rtsp = false;
 bool global_restart_video = false;
 bool global_restart_audio = false;
 bool global_main_thread_signal = false;
-bool global_motion_thread_signal = false;
+std::atomic<bool> global_motion_thread_signal{false};
 std::atomic<char> global_rtsp_thread_signal{1};
 std::atomic<int> global_rtsp_clients{0};
 
@@ -620,11 +620,14 @@ int main(int argc, const char *argv[]) {
       }
 
       if (cfg->motion.enabled) {
-        int ret = pthread_create(&motion_thread, nullptr, Motion::run, &motion);
+        int ret = WorkerUtils::startThread(
+            motion_thread, global_motion_thread_signal, Motion::run, &motion);
         LOG_DEBUG_OR_ERROR(ret, "create motion thread");
       }
 
       /* daynight photosensing thread removed - use daynightd daemon */
+
+      JPEGWorker::allow_starts();
     }
 
     // Apply persisted privacy state on first startup (before RTSP goes live)
@@ -679,6 +682,10 @@ int main(int argc, const char *argv[]) {
     // first corrupts encoder state and causes subsequent IMP calls to
     // block indefinitely.
     if (global_restart_video) {
+      // A JPEG worker started after this point would miss the stop below and
+      // keep using channels that are about to be destroyed.
+      JPEGWorker::block_starts();
+
       // stop motion thread
       if (global_motion_thread_signal) {
         global_motion_thread_signal = false;
