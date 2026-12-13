@@ -28,6 +28,12 @@ echo "== test_g711"
 $CXX -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_g711.cpp -o "$out/g711"
 "$out/g711"
 
+echo "== test_rtsp_addr"
+$CXX -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_rtsp_addr.cpp -o "$out/rtspaddr"
+"$out/rtspaddr"
+$CXX -std=c++20 -Wall -Wextra -Werror -DRTSP_IPV6 -Isrc tests/test_rtsp_addr.cpp -o "$out/rtspaddr6"
+"$out/rtspaddr6"
+
 echo "== test_msgchannel"
 $CXX -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_msgchannel.cpp -o "$out/msgchannel"
 "$out/msgchannel"

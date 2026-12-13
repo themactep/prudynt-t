@@ -11,6 +11,7 @@
 #include <arpa/inet.h>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <netinet/in.h>
 
 namespace simple_rtsp {
@@ -37,6 +38,10 @@ inline const char *addrToStr(const SockAddr &addr, char *buf, size_t len) {
     return inet_ntop(AF_INET6, &addr.sin6_addr, buf, len);
 }
 
+inline bool addrSameHost(const SockAddr &a, const SockAddr &b) {
+    return IN6_ARE_ADDR_EQUAL(&a.sin6_addr, &b.sin6_addr);
+}
+
 #else
 
 using SockAddr = struct sockaddr_in;
@@ -57,6 +62,12 @@ inline void setAddrPort(SockAddr &addr, uint16_t port) { addr.sin_port = htons(p
 
 inline const char *addrToStr(const SockAddr &addr, char *buf, size_t len) {
     return inet_ntop(AF_INET, &addr.sin_addr, buf, len);
+}
+
+// Compare hosts only: clients may send from a different port than the one
+// they announced, so the backchannel must not compare ports.
+inline bool addrSameHost(const SockAddr &a, const SockAddr &b) {
+    return a.sin_addr.s_addr == b.sin_addr.s_addr;
 }
 
 #endif
