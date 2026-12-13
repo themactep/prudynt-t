@@ -110,8 +110,8 @@ void reply_after_partial_packet() {
   CHECK(q.appendInterleaved(0, video.data(), video.size(), kNoLimit));
   sock.expect({500, -EAGAIN});
   CHECK(q.flushWith(sock) == SendQueue::Status::Blocked);
-  CHECK(q.append(reinterpret_cast<const uint8_t *>(reply.data()), reply.size(),
-                 kNoLimit));
+  CHECK(q.appendReply(reinterpret_cast<const uint8_t *>(reply.data()),
+                      reply.size(), kNoLimit));
   sock.expect({});
   CHECK(q.flushWith(sock) == SendQueue::Status::Drained);
   Bytes want;
@@ -160,27 +160,38 @@ void reply_limit() {
   CHECK(!reply(viewer, largest));
 }
 
-// A reply counts until its last byte is sent, and no longer.
+// Only the unsent bytes count: a partly sent reply frees its sent prefix as
+// the socket takes it.
 void reply_limit_follows_socket() {
   const Bytes half = pattern(SendQueue::MAX_PENDING_REPLY_BYTES / 2, 13);
   const Bytes one = pattern(1, 14);
   const Bytes video = pattern(1000, 15);
   SendQueue q;
   FakeSocket sock;
-  CHECK(reply(q, half));
   CHECK(q.append(video.data(), video.size(), kNoLimit));
   CHECK(reply(q, half));
+  CHECK(reply(q, half));
   CHECK(!reply(q, one));
-  sock.expect({static_cast<long>(half.size() - 1), -EAGAIN});
+  // The socket takes the video and all but one byte of the first reply.
+  sock.expect({static_cast<long>(1000 + half.size() - 1), -EAGAIN});
   CHECK(q.flushWith(sock) == SendQueue::Status::Blocked);
+  CHECK(q.pendingReplyBytes() == 1 + half.size());
+  CHECK(reply(q, one));
+  CHECK(reply(
+      q, pattern(SendQueue::MAX_PENDING_REPLY_BYTES - half.size() - 2, 16)));
   CHECK(!reply(q, one));
+  // The last byte of the first reply goes; its bytes stop counting.
   sock.expect({1, -EAGAIN});
   CHECK(q.flushWith(sock) == SendQueue::Status::Blocked);
-  CHECK(reply(q, half)); // the first one has gone
-  CHECK(!reply(q, one));
+  CHECK(q.pendingReplyBytes() == SendQueue::MAX_PENDING_REPLY_BYTES - 1);
+  CHECK(reply(q, one));
+  CHECK(
+      !reply(q, pattern(SendQueue::MAX_PENDING_REPLY_BYTES - half.size(), 17)));
   q.reset();
+  CHECK(q.pendingReplyBytes() == 0);
   CHECK(reply(q, half));
   CHECK(reply(q, half));
+  CHECK(!reply(q, one));
 }
 
 void blocked_and_broken() {
