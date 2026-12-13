@@ -437,12 +437,20 @@ void RtspServer::eventLoop() {
                 // required 3 poll cycles (30 ms) to flush one IDR, during which
                 // P-frames piled up in the tap and were dropped. 80 fits a
                 // full IDR burst in a single 10 ms drain pass.
-                while (!backpressure && drained < 80 && s->videoTap->read(&s->videoNal)) {
+                uint64_t evicted = 0;
+                while (!backpressure && drained < 80 &&
+                       s->videoTap->read(&s->videoNal, &evicted)) {
+                    if (evicted != s->videoTapEvictions) {
+                        s->videoTapEvictions = evicted;
+                        s->videoGap();
+                    }
                     if (congested && !s->videoNal.is_keyframe) {
+                        s->videoGap();
                         skipped++;
                         continue;
                     }
                     if (!this->sendVideoNal(*s, s->videoNal)) {
+                        s->videoGap(); // possibly cut off mid-NAL
                         backpressure = true;
                         break;
                     }
@@ -1716,8 +1724,8 @@ void RtspServer::handlePlay(int idx, int cseq, const char *uri,
             IMP_Encoder_RequestIDR(s->videoChn);
         }
 
-        s->codecConfigSent = false;
-        s->waitingForKeyframe = false;
+        s->videoGap();
+        s->videoTapEvictions = 0;
         s->videoFrameCount = 0;
         s->videoStartAnchorUs = -1;
         s->lastFrameRtpTs = 0;
@@ -2270,6 +2278,7 @@ bool RtspServer::sendVideoNal(Session &s, const H264NALUnit &nal) {
             s.nonKeyframeDrops = 0;
             s.lastNonKeyframeDropLog = now;
         }
+        s.videoGap();
         return true;
     }
 
@@ -2400,7 +2409,7 @@ bool RtspServer::sendVideoNal(Session &s, const H264NALUnit &nal) {
                     return false;
             }
             s.codecConfigSent = true;
-            s.waitingForKeyframe = true;
+            s.videoGate.gap();
             s.spsChanged = false;
         } else if (isSps || isPps || isVps) {
             // inline path already updated hashes above
@@ -2408,14 +2417,11 @@ bool RtspServer::sendVideoNal(Session &s, const H264NALUnit &nal) {
         }
     }
 
-    // -- Keyframe gate: after codec config is sent on a new session,
-    // drop non-keyframe NALs until the first IDR arrives.  This prevents
-    // stale non-IDR frames (accumulated in the tap buffer before the
-    // encoder flush) from reaching the client without reference pictures.
-    if (s.waitingForKeyframe && !nal.is_keyframe)
+    // -- Keyframe gate: a new viewer, one that has missed video and one
+    // that was just sent new codec config get no picture data until the next
+    // keyframe, so nothing is sent without its reference pictures.
+    if (!s.videoGate.admit(nalData, nalLen, isH265))
         return true;
-    if (nal.is_keyframe)
-        s.waitingForKeyframe = false;
 
     // -- Packetize ------------------------------------------------------
     bool ok;

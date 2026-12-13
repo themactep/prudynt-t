@@ -84,6 +84,21 @@ SPS/PPS NALs.  The server detects this via an FNV-1a hash of the SPS content
 and re-prepends SPS/PPS before the next data NAL, ensuring the client decoder
 stays in sync.
 
+## Lost Video
+
+A client that has missed any video gets no picture data until the next
+keyframe (an IDR for both H.264 and H.265), since inter pictures sent after
+a gap only smear until then.  H.265 CRA/BLA IRAPs are not used: their
+leading pictures reference pictures before the IRAP, so a gated viewer
+cannot decode them.  Video is lost for a client when the congestion skip or
+a send-queue limit drops NALs, when its tap evicts frames, or when a send is
+cut short; the privacy flush counts as an eviction.  A new client waits for
+its first keyframe the same way.  Parameter sets and SEI still pass, and a
+gap re-sends the current SPS/PPS with the next keyframe in case the loss
+took them.  The gate itself requests no IDR; a new PLAY still asks the
+encoder for one.  Sustained backpressure can drop keyframes too, so the
+pause can exceed one GOP.
+
 ## MJPEG Preview Interaction
 
 The H.264 and JPEG encoders share ISP frame resources on Ingenic SoCs.

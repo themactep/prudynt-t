@@ -1,5 +1,6 @@
 #pragma once
 
+#include "network/rtsp/KeyframeGate.hpp"
 #include "network/rtsp/RtpPacketizer.hpp"
 #include "network/rtsp/RtspAddr.hpp"
 #include "network/rtsp/RtspTypes.hpp"
@@ -89,7 +90,16 @@ struct Session {
     RtpState subtitleRtp;
 
     bool    codecConfigSent    = false;
-    bool    waitingForKeyframe = false;
+    // Shut while this viewer is missing video, until the next keyframe.
+    KeyframeGate videoGate;
+    uint64_t videoTapEvictions = 0; // last seen from videoTap->read()
+
+    // Video was lost: wait for the next keyframe and re-send the codec config
+    // with it, in case the loss took the inline SPS/PPS.
+    void videoGap() {
+        videoGate.gap();
+        codecConfigSent = false;
+    }
 
     // Timestamps
     struct timeval startAnchor{0, 0};

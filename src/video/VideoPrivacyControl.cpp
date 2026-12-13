@@ -174,7 +174,9 @@ bool applyPrivacyToAllChannels(bool enabled) {
         std::lock_guard<std::mutex> lock(vs->tap_mutex);
         for (auto &tap : vs->video_taps) {
           if (auto queue = tap.queue.lock()) {
-            while (queue->read(&dummy)) {}
+            size_t dropped = 0;
+            while (queue->read(&dummy)) ++dropped;
+            if (dropped) queue->noteDropped(dropped);
           }
         }
       }

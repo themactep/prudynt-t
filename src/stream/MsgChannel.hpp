@@ -158,9 +158,13 @@ public:
     return true;
   }
 
-  bool read(T *out) {
+  // 'evicted' receives evictions() as of this read, taken under the same lock:
+  // if it differs from the previous read's, elements between the two are lost.
+  bool read(T *out, uint64_t *evicted = nullptr) {
     std::unique_lock<std::mutex> lck(cv_mtx);
     if (can_read()) {
+      if (evicted)
+        *evicted = evictions();
       *out = msg_buffer.back();
       popBack();
       space_cv.notify_one();
@@ -234,6 +238,12 @@ public:
   // compares it with the value it saw last to detect a gap.
   uint64_t evictions() const {
     return evicted_writes.load(std::memory_order_relaxed);
+  }
+
+  // Account for elements dropped by the owner (e.g. the privacy flush) so the
+  // next read reports the gap.
+  void noteDropped(size_t n) {
+    evicted_writes.fetch_add(n, std::memory_order_relaxed);
   }
 
 private:
