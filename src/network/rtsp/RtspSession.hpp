@@ -94,6 +94,13 @@ struct Session {
     KeyframeGate videoGate;
     uint64_t videoTapEvictions = 0; // last seen from videoTap->read()
 
+    // Video was lost: wait for the next keyframe and re-send the codec config
+    // with it, in case the loss took the inline SPS/PPS.
+    void videoGap() {
+        videoGate.gap();
+        codecConfigSent = false;
+    }
+
     // Timestamps
     struct timeval startAnchor{0, 0};
     int64_t videoStartAnchorUs = -1;

@@ -39,6 +39,7 @@ const Nal kSps{0x67, 0x64, 0x00, 0x1e};
 const Nal kPps{0x68, 0xef, 0x0f, 0x2c};
 const Nal kSei{0x06, 0x05, 0xff};
 const Nal kIdr{0x65, 0x88, 0x84};
+const Nal kIdrFirst{0x65, 0x88, 0x01}; // first slice, different byte 2
 const Nal kIdrLater{0x65, 0x01, 0x22}; // a later slice of an IDR picture
 const Nal kInter{0x41, 0x9a, 0x26};
 
@@ -54,6 +55,9 @@ void gapUntilIdr() {
   CHECK(admit(g, kIdr));
   CHECK(admit(g, kIdrLater));
   CHECK(admit(g, kInter));
+  g.gap();
+  CHECK(!admit(g, kInter));
+  CHECK(admit(g, kIdrFirst));
 }
 
 // Parameter sets and SEI pass, but they are not the keyframe: if the IDR
@@ -76,7 +80,7 @@ void h265() {
   };
   for (int type = 0; type < 64; ++type) {
     KeyframeGate g;
-    const bool irap = type >= 16 && type <= 21;
+    const bool irap = type == 19 || type == 20;
     CHECK(admit(g, nal(type, 0x80), true) == (irap || type >= 32));
     CHECK(g.waiting() == !irap);
   }
@@ -107,9 +111,10 @@ void privacyCoverOpens() {
   if (start < au.size())
     nals.emplace_back(au.begin() + start, au.end());
   CHECK(nals.size() == 4); // SPS, PPS, twin PPS, IDR
+  // VideoWorker injects only the twin PPS and the IDR.
   KeyframeGate g;
-  for (const Nal &n : nals)
-    CHECK(admit(g, n));
+  CHECK(admit(g, nals[2]));
+  CHECK(admit(g, nals[3]));
   CHECK(!g.waiting());
 }
 

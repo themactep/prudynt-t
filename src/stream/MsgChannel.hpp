@@ -240,6 +240,12 @@ public:
     return evicted_writes.load(std::memory_order_relaxed);
   }
 
+  // Account for elements dropped by the owner (e.g. the privacy flush) so the
+  // next read reports the gap.
+  void noteDropped(size_t n) {
+    evicted_writes.fetch_add(n, std::memory_order_relaxed);
+  }
+
 private:
   bool can_read() {
     return !msg_buffer.empty();

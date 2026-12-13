@@ -127,6 +127,17 @@ int main() {
     CHECK(evicted == 99); // untouched when nothing was read
   }
 
+  // An owner-dropped element counts as an eviction for the reader.
+  {
+    MsgChannel<int> ch(2);
+    int v = 0;
+    uint64_t evicted = 99;
+    CHECK(ch.write(1));
+    ch.noteDropped(3);
+    CHECK(ch.read(&v, &evicted));
+    CHECK(v == 1 && evicted == 3);
+  }
+
   if (failures == 0)
     std::printf(
         "PASS: MsgChannel count/byte/age bounds and eviction accounting\n");

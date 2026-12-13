@@ -442,15 +442,15 @@ void RtspServer::eventLoop() {
                        s->videoTap->read(&s->videoNal, &evicted)) {
                     if (evicted != s->videoTapEvictions) {
                         s->videoTapEvictions = evicted;
-                        s->videoGate.gap();
+                        s->videoGap();
                     }
                     if (congested && !s->videoNal.is_keyframe) {
-                        s->videoGate.gap();
+                        s->videoGap();
                         skipped++;
                         continue;
                     }
                     if (!this->sendVideoNal(*s, s->videoNal)) {
-                        s->videoGate.gap(); // possibly cut off mid-NAL
+                        s->videoGap(); // possibly cut off mid-NAL
                         backpressure = true;
                         break;
                     }
@@ -1724,8 +1724,7 @@ void RtspServer::handlePlay(int idx, int cseq, const char *uri,
             IMP_Encoder_RequestIDR(s->videoChn);
         }
 
-        s->codecConfigSent = false;
-        s->videoGate.gap();
+        s->videoGap();
         s->videoTapEvictions = 0;
         s->videoFrameCount = 0;
         s->videoStartAnchorUs = -1;
@@ -2279,7 +2278,7 @@ bool RtspServer::sendVideoNal(Session &s, const H264NALUnit &nal) {
             s.nonKeyframeDrops = 0;
             s.lastNonKeyframeDropLog = now;
         }
-        s.videoGate.gap();
+        s.videoGap();
         return true;
     }
 
