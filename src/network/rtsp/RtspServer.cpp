@@ -2083,6 +2083,14 @@ void RtspServer::sendResponse(Session &s, Status status, int cseq,
     LOG_INFO("RESPONSE CSeq=" << cseq << " status=" << static_cast<int>(status)
              << " len=" << len);
 
+    // snprintf returns what it would have written.  A reply that does not fit
+    // is refused before the CRLF check reads buf[len-2] past the end.
+    if (len < 0 || static_cast<size_t>(len) >= sizeof(buf)) {
+        LOG_WARN("RTSP reply does not fit, closing");
+        s.replyOverflow = true;
+        return;
+    }
+
     // Ensure the response ends with \r\n
     if (len < 2 || (len >= 2 && (buf[len-2] != '\r' || buf[len-1] != '\n'))) {
         if (static_cast<size_t>(len) + 2 < sizeof(buf)) {
@@ -2094,12 +2102,16 @@ void RtspServer::sendResponse(Session &s, Status status, int cseq,
     // Queued behind any media still waiting, so that a reply never lands
     // inside an interleaved packet.  A broken socket is left for the event
     // loop to close.
-    size_t replyLen = static_cast<size_t>(len);
-    if (replyLen >= sizeof(buf))
-        replyLen = sizeof(buf) - 1; // snprintf truncated the reply
+    const size_t replyLen = static_cast<size_t>(len);
+    if (replyLen > SendQueue::MAX_PENDING_REPLY_BYTES -
+                       s.sendQueue.pendingReplyBytes()) {
+        LOG_WARN("RTSP client not reading replies, closing");
+        s.replyOverflow = true;
+        return;
+    }
     if (!s.sendQueue.appendReply(reinterpret_cast<const uint8_t *>(buf),
                                  replyLen, SEND_QUEUE_HARD_CAP)) {
-        LOG_WARN("RTSP client not reading replies, closing");
+        LOG_WARN("RTSP client not reading video, closing");
         s.replyOverflow = true;
         return;
     }

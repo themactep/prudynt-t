@@ -55,7 +55,11 @@ exhaust a 64 MB device:
   subtitles are dropped once 1 MB is queued.
 - Unsent replies are limited to 32 KB per connection, apart from queued
   media.  A client that sends requests but does not read the replies is
-  disconnected.
+  disconnected.  A reply is written after the media already queued, so a
+  client whose read rate stays below the stream rate sees its replies
+  delayed until the queue drains.  A TEARDOWN sent with media still queued
+  can close before its reply leaves, and a reply that would push the queue
+  past the 4 MB hard cap closes the connection too.
 - `rtsp.max_clients` caps concurrent PLAY sessions per stream (0 = unlimited).
   A PLAY past the cap gets `503 Service Unavailable`.
 - `rtsp.session_reclaim` (seconds) reclaims a session that has been idle, or

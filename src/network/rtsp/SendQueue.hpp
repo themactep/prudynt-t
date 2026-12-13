@@ -41,6 +41,8 @@ public:
     // Bytes not yet accepted by the kernel.
     size_t size() const { return size_; }
     bool empty() const { return size_ == 0; }
+    // Reply bytes still unsent; the cap in appendReply() applies to these.
+    size_t pendingReplyBytes() const { return replyBytes_; }
     // Memory held.  Never more than size() plus three chunks.
     size_t capacity() const {
         return (chunks_.size() + (spare_ ? 1 : 0)) * CHUNK_BYTES;
@@ -62,11 +64,9 @@ public:
     // append() for a reply.  Also refused when more than
     // MAX_PENDING_REPLY_BYTES of replies would then be unsent, however much
     // media is queued: a peer that sends requests and never reads costs little.
+    // Only the bytes still unsent count, so the sent prefix is released as
+    // the socket takes it.
     bool appendReply(const uint8_t *data, size_t len, size_t maxBytes) {
-        while (!replies_.empty() && replies_.front().end <= sent_) {
-            replyBytes_ -= replies_.front().len;
-            replies_.pop_front();
-        }
         if (len > MAX_PENDING_REPLY_BYTES - replyBytes_ ||
             !append(data, len, maxBytes))
             return false;
@@ -104,7 +104,7 @@ public:
             if (n > 0) {
                 head_ += static_cast<size_t>(n);
                 size_ -= static_cast<size_t>(n);
-                sent_ += static_cast<uint64_t>(n);
+                noteSent(static_cast<size_t>(n));
                 if (head_ == end)
                     dropFront();
             }
@@ -140,8 +140,29 @@ private:
 
     struct Reply {
         uint64_t end; // sent_ once all of it has gone
-        size_t len;
+        size_t len;   // still unsent
     };
+
+    // Advance the sent counter and release the sent prefix of the replies
+    // that are leaving the queue.
+    void noteSent(size_t n) {
+        sent_ += n;
+        while (!replies_.empty()) {
+            Reply &r = replies_.front();
+            const uint64_t start = r.end - r.len;
+            if (r.end <= sent_) {
+                replyBytes_ -= r.len;
+                replies_.pop_front();
+            } else if (start < sent_) {
+                const size_t advanced = static_cast<size_t>(sent_ - start);
+                replyBytes_ -= advanced;
+                r.len -= advanced;
+                break;
+            } else {
+                break;
+            }
+        }
+    }
 
     bool fits(size_t len, size_t maxBytes) const {
         return len <= maxBytes && size() <= maxBytes - len;
@@ -182,7 +203,7 @@ private:
     uint64_t sent_ = 0;
     bool blocked_ = false;
     std::deque<Reply> replies_; // not yet seen to be fully sent
-    size_t replyBytes_ = 0;     // their total length
+    size_t replyBytes_ = 0;     // their total length still unsent
 };
 
 } // namespace simple_rtsp
