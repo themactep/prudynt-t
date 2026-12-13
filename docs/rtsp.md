@@ -97,9 +97,9 @@ leading pictures reference pictures before the IRAP, so a gated viewer
 cannot decode them.  Video is lost for a client when the congestion skip or
 a send-queue limit drops NALs, when its tap evicts frames, or when a send is
 cut short; the privacy flush counts as an eviction.  A new client waits for
-its first keyframe the same way.  Parameter sets and SEI still pass, and a
-gap re-sends the current SPS/PPS with the next keyframe in case the loss
-took them.  The gate itself requests no IDR; a new PLAY still asks the
+its first keyframe the same way.  Parameter sets and SEI pass the gate and the
+send-queue watermark, and a gap re-sends the current SPS/PPS with the next
+keyframe in case the loss took them.  The gate itself requests no IDR; a new PLAY still asks the
 encoder for one.  Sustained backpressure can drop keyframes too, so the
 pause can exceed one GOP.
 

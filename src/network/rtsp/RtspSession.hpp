@@ -139,8 +139,8 @@ struct Session {
     // Whole-NAL drops when the send queue is backed up (see
     // sendVideoNal).  Rate-limited warning state, parallel to the
     // congestion counters above.
-    uint32_t nonKeyframeDrops = 0;
-    time_t   lastNonKeyframeDropLog = 0;
+    uint32_t nalDrops = 0;
+    time_t   lastNalDropLog = 0;
 };
 
 } // namespace simple_rtsp

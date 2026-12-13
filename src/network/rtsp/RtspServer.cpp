@@ -4,6 +4,7 @@
 #endif
 
 #include "network/rtsp/RtspServer.hpp"
+#include "network/rtsp/VideoLoss.hpp"
 #include "network/rtsp/RtpPacketizer.hpp"
 #include "network/rtsp/RtspAddr.hpp"
 #include "network/rtsp/RtspDigest.hpp"
@@ -430,21 +431,22 @@ void RtspServer::eventLoop() {
                 // eviction in MsgChannel.  Keyframes are always delivered.
                 size_t depth = s->videoTap->size();
                 size_t cap   = s->videoTap->capacity();
-                bool congested = (cap > 0 && depth * 4 > cap);
+                const bool tapCongested =
+                    congested(depth, cap, s->videoNal.is_keyframe);
 
                 // Drain up to 80 NALs per cycle. A 2304x1296 IDR frame at
                 // ~100 KB produces ~85 FU-A fragments; the old limit of 30
                 // required 3 poll cycles (30 ms) to flush one IDR, during which
                 // P-frames piled up in the tap and were dropped. 80 fits a
                 // full IDR burst in a single 10 ms drain pass.
-                uint64_t evicted = 0;
+                uint64_t tapEvictions = 0;
                 while (!backpressure && drained < 80 &&
-                       s->videoTap->read(&s->videoNal, &evicted)) {
-                    if (evicted != s->videoTapEvictions) {
-                        s->videoTapEvictions = evicted;
+                       s->videoTap->read(&s->videoNal, &tapEvictions)) {
+                    if (evicted(tapEvictions, s->videoTapEvictions)) {
+                        s->videoTapEvictions = tapEvictions;
                         s->videoGap();
                     }
-                    if (congested && !s->videoNal.is_keyframe) {
+                    if (tapCongested) {
                         s->videoGap();
                         skipped++;
                         continue;
@@ -2268,32 +2270,6 @@ bool RtspServer::sendVideoNal(Session &s, const H264NALUnit &nal) {
     if (s.fd < 0) return false;
     if (nal.empty()) return false;
 
-    // Drop whole NALs while this client's send queue is backed up,
-    // BEFORE sending any of their bytes.  A partial NAL (the old
-    // behaviour: sendRtpPacket bailed at the queue cap mid-NAL)
-    // corrupts the client's bitstream until the next IDR; dropping a
-    // whole frame only glitches until the next IDR.  Keyframes are
-    // dropped too when the queue is deep: a client that cannot drain
-    // the stream would otherwise accumulate one ~800KB IDR per GOP in
-    // the queue forever (unbounded latency and memory).  Dropping
-    // everything bounds the queue at the watermark + one NAL, and the
-    // client re-syncs on the first IDR that fits after its socket
-    // drains.  Rate-limited WARN reports queue depth and drops.
-    if (s.sendQueueBytes() > SEND_QUEUE_HIGH_WATERMARK) {
-        s.nonKeyframeDrops++;
-        time_t now = time(nullptr);
-        if (now - s.lastNonKeyframeDropLog >= 5) {
-            LOG_WARN("ch" << s.videoChn << " RTSP send queue "
-                     << s.sendQueueBytes() << "B -- client falling behind, "
-                     << s.nonKeyframeDrops
-                     << " frames dropped in last 5s");
-            s.nonKeyframeDrops = 0;
-            s.lastNonKeyframeDropLog = now;
-        }
-        s.videoGap();
-        return true;
-    }
-
     // Strip start code if present.  Regular encoder NALs have no start code
     // (VideoWorker strips them), but injected SEI NALs include 4-byte start
     // codes.  Only strip if we see an exact match.
@@ -2321,6 +2297,43 @@ bool RtspServer::sendVideoNal(Session &s, const H264NALUnit &nal) {
         }
     }
 
+    // -- NAL type, before the watermark ---------------------------------
+    // The parameter sets and SEI are small and a gated viewer still needs
+    // them while the send queue is deep; the rest is dropped whole.
+    bool isSps = false, isPps = false, isVps = false, isSei = false;
+    if (isH265 && nalLen >= 2) {
+        const uint8_t t = (nalData[0] >> 1) & 0x3F;
+        isVps = (t == 32); isSps = (t == 33); isPps = (t == 34);
+        isSei = (t == 39 || t == 40);
+    } else if (!isH265 && nalLen >= 1) {
+        const uint8_t t = nalData[0] & 0x1F;
+        isSps = (t == 7); isPps = (t == 8); isSei = (t == 6);
+    }
+
+    // Drop whole NALs while this client's send queue is backed up, BEFORE
+    // sending any of their bytes.  A partial NAL corrupts the client's
+    // bitstream until the next IDR; dropping a whole frame only glitches
+    // until then.  Keyframes are dropped too when the queue is deep: a
+    // client that cannot drain the stream would otherwise accumulate one
+    // ~800KB IDR per GOP in the queue forever.  Dropping everything bounds
+    // the queue at the watermark + one NAL, and the client re-syncs on the
+    // first IDR that fits after its socket drains.  The parameter sets and
+    // SEI pass so the config still reaches the gate.
+    if (watermarked(s.sendQueueBytes(), SEND_QUEUE_HIGH_WATERMARK,
+                    isSps || isPps || isVps || isSei)) {
+        s.nalDrops++;
+        time_t now = time(nullptr);
+        if (now - s.lastNalDropLog >= 5) {
+            LOG_WARN("ch" << s.videoChn << " RTSP send queue "
+                     << s.sendQueueBytes() << "B -- client falling behind, "
+                     << s.nalDrops << " NALs dropped in last 5s");
+            s.nalDrops = 0;
+            s.lastNalDropLog = now;
+        }
+        s.videoGap();
+        return true;
+    }
+
     // -- Timestamp -- delegated to updateVideoTimestamp()
     updateVideoTimestamp(s, nal, nalData, nalLen, isH265);
 
@@ -2339,18 +2352,6 @@ bool RtspServer::sendVideoNal(Session &s, const H264NALUnit &nal) {
         s.videoChn < NUM_VIDEO_CHANNELS && global_video[s.videoChn]) {
         auto &vs = global_video[s.videoChn];
         std::lock_guard<std::mutex> lock(vs->codec_config_mutex);
-
-        // Determine NAL type for this frame
-        bool isSps = false, isPps = false, isVps = false;
-        if (nalLen > 0) {
-            if (isH265 && nalLen >= 2) {
-                uint8_t t = (nalData[0] >> 1) & 0x3F;
-                isVps = (t == 32); isSps = (t == 33); isPps = (t == 34);
-            } else {
-                uint8_t t = nalData[0] & 0x1F;
-                isSps = (t == 7); isPps = (t == 8);
-            }
-        }
 
         // Detect SPS/PPS changes (e.g. after day/night reconfig) and
         // re-send config so the client decoder stays in sync.
