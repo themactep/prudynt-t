@@ -29,12 +29,20 @@ interleaves them over the RTSP TCP connection.
 
 ## TCP Send Strategy
 
-All TCP interleaved sends are **non-blocking** (`MSG_DONTWAIT`).  When the
-socket can't accept data immediately (client slow, TCP window full), the
-packet is appended to a per-session `sendQueue`.  Every poll cycle the drain
-loop retries queued packets before reading new NALs.
+Everything written to an RTSP TCP connection goes through that connection's
+`SendQueue` (`SendQueue.hpp`), in order: replies, interleaved RTP and RTCP,
+and subtitles.  Nothing else calls `send()` on the client socket, so a reply
+never lands inside a partly sent interleaved packet.
 
-The per-client path is bounded at three points so one stalled consumer cannot
+Sends are **non-blocking** (`MSG_DONTWAIT`).  RTP packets are gathered and
+sent 32 KB at a time, and whatever is left at the end of each NAL and each
+drain pass, so a picture takes a few `send()` calls instead of one per
+packet.  Every poll cycle the drain loop first retries what the socket did
+not take, also for connections that are not playing yet.  The bytes are held
+in fixed 34 KB chunks that are freed as they are sent; one is kept for reuse
+and all are freed when the client goes.
+
+The per-client path is bounded so that one stalled consumer cannot
 exhaust a 64 MB device:
 
 - The per-client tap is byte-bounded (`VIDEO_TAP_MAX_BYTES` 256 KB,
@@ -43,7 +51,11 @@ exhaust a 64 MB device:
   pinning megabytes of NALs.
 - `sendQueue` drops new NALs once it passes `SEND_QUEUE_HIGH_WATERMARK`
   (768 KB); a single IDR burst can briefly reach `SEND_QUEUE_HARD_CAP`
-  (4 MB).  A dropped client re-syncs on the next IDR.
+  (4 MB).  A dropped client re-syncs on the next IDR.  Sender reports and
+  subtitles are dropped once 1 MB is queued.
+- Unsent replies are limited to 32 KB per connection, apart from queued
+  media.  A client that sends requests but does not read the replies is
+  disconnected.
 - `rtsp.max_clients` caps concurrent PLAY sessions per stream (0 = unlimited).
   A PLAY past the cap gets `503 Service Unavailable`.
 - `rtsp.session_reclaim` (seconds) reclaims a session that has been idle, or

@@ -105,8 +105,6 @@ private:
     // Socket helpers
     void sendResponse(Session &s, Status status, int cseq,
                       const char *extraHeaders, const char *body);
-    void sendInterleaved(int fd, uint8_t channel,
-                         const uint8_t *data, size_t len);
 
     // RTP streaming helpers
     bool sendVideoNal(Session &s, const H264NALUnit &nal);
