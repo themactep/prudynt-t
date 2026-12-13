@@ -36,6 +36,66 @@ void JPEGWorker::allow_starts() {
   start_gate.allow();
 }
 
+void JPEGWorker::prepare_channels(int encChn) {
+  for (int j = 0; j < NUM_JPEG_CHANNELS; ++j) {
+    auto &js = global_jpeg[j];
+    if (!js || !js->stream || !js->stream->enabled ||
+        js->stream->jpeg_channel != encChn || js->imp_encoder)
+      continue;
+
+    // Stream geometry is resolved once in resolve_all_stream_geometry
+    // (IMPSystem::init), so use the stream's own config as-is.
+    js->streamChn = encChn;
+    js->base_width = js->stream->width;
+    js->base_height = js->stream->height;
+    const char *name = (js->stream == &cfg->stream2) ? "stream2" : "stream3";
+    js->imp_encoder =
+        IMPEncoder::createNew(js->stream, js->encChn, encChn, encChn, name);
+    if (!js->imp_encoder)
+      LOG_ERROR("Failed to create JPEG encoder for channel " << j);
+  }
+}
+
+void JPEGWorker::release_channel(int jpgChn) {
+  auto &js = global_jpeg[jpgChn];
+  if (!js || js->worker_started.load() || !js->imp_encoder)
+    return;
+  js->imp_encoder->deinit();
+  delete js->imp_encoder;
+  js->imp_encoder = nullptr;
+}
+
+bool JPEGWorker::start_worker(int jpgChn) {
+  if (global_jpeg[jpgChn]->worker_started.load())
+    return global_jpeg[jpgChn]->running.load(std::memory_order_relaxed);
+
+  // The channel is created with its video stream. Never create one here: the
+  // group is already encoding.
+  if (!global_jpeg[jpgChn]->imp_encoder) {
+    LOG_WARN("JPEG channel " << jpgChn << " has no encoder; video stream "
+             << global_jpeg[jpgChn]->stream->jpeg_channel << " not running?");
+    return false;
+  }
+
+  StartHelper sh{global_jpeg[jpgChn]->encChn};
+  int ret = pthread_create(&global_jpeg[jpgChn]->thread, nullptr,
+                           JPEGWorker::thread_entry, static_cast<void *>(&sh));
+  LOG_DEBUG_OR_ERROR(ret, "create jpeg thread " << jpgChn);
+  if (ret != 0) {
+    return false;
+  }
+  global_jpeg[jpgChn]->worker_started = true;
+
+  sh.has_started.acquire();
+  if (!global_jpeg[jpgChn]->running.load()) {
+    // A worker that failed to start has returned; reclaim its thread.
+    pthread_join(global_jpeg[jpgChn]->thread, nullptr);
+    global_jpeg[jpgChn]->worker_started = false;
+    return false;
+  }
+  return true;
+}
+
 bool JPEGWorker::ensure_running(int jpgChn) {
   std::unique_lock<std::mutex> start_lock = start_gate.enter();
   if (!start_lock.owns_lock() ||
@@ -55,26 +115,7 @@ bool JPEGWorker::ensure_running(int jpgChn) {
     return false;
   }
 
-  if (global_jpeg[jpgChn]->imp_encoder ||
-      global_jpeg[jpgChn]->running.load(std::memory_order_relaxed)) {
-    return true;
-  }
-
-  StartHelper sh{global_jpeg[jpgChn]->encChn};
-  int ret = pthread_create(&global_jpeg[jpgChn]->thread, nullptr,
-                           JPEGWorker::thread_entry, static_cast<void *>(&sh));
-  LOG_DEBUG_OR_ERROR(ret, "create lazy jpeg thread " << jpgChn);
-  if (ret != 0) {
-    return false;
-  }
-
-  sh.has_started.acquire();
-  if (!global_jpeg[jpgChn]->imp_encoder) {
-    // A worker that failed to start has returned; reclaim its thread.
-    pthread_join(global_jpeg[jpgChn]->thread, nullptr);
-    return false;
-  }
-  return true;
+  return start_worker(jpgChn);
 }
 
 int JPEGWorker::save_jpeg_stream(int fd, IMPEncoderStream *stream) {
@@ -403,22 +444,7 @@ void *JPEGWorker::thread_entry(void *arg) {
 
   WorkerUtils::setCurrentThreadName(("jpeg" + std::to_string(jpgChn)).c_str());
 
-  // Stream geometry is resolved once in resolve_all_stream_geometry
-  // (IMPSystem::init), so use the stream's own config as-is.
-  auto *stream_cfg = global_jpeg[jpgChn]->stream;
-  global_jpeg[jpgChn]->streamChn = stream_cfg->jpeg_channel;
-  global_jpeg[jpgChn]->base_width = stream_cfg->width;
-  global_jpeg[jpgChn]->base_height = stream_cfg->height;
-
-  const char *stream_name =
-      (stream_cfg == &cfg->stream2) ? "stream2" : "stream3";
-
-  global_jpeg[jpgChn]->imp_encoder = IMPEncoder::createNew(
-      stream_cfg, impEncChn, global_jpeg[jpgChn]->streamChn,
-      global_jpeg[jpgChn]->streamChn, stream_name);
-
   if (!global_jpeg[jpgChn]->imp_encoder) {
-    LOG_ERROR("Failed to create JPEG encoder for channel " << jpgChn);
     sh->has_started.release();
     return nullptr;
   }
@@ -427,9 +453,6 @@ void *JPEGWorker::thread_entry(void *arg) {
   LOG_DEBUG_OR_ERROR(ret, "IMP_Encoder_StartRecvPic("
                               << global_jpeg[jpgChn]->encChn << ")");
   if (ret != 0) {
-    global_jpeg[jpgChn]->imp_encoder->deinit();
-    delete global_jpeg[jpgChn]->imp_encoder;
-    global_jpeg[jpgChn]->imp_encoder = nullptr;
     sh->has_started.release();
     return nullptr;
   }
