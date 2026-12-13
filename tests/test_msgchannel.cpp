@@ -1,7 +1,7 @@
 // Host test for MsgChannel count/byte bounds and eviction accounting.
 // Build and run:
-//   c++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_msgchannel.cpp -o /tmp/test_msgchannel
-//   /tmp/test_msgchannel
+//   c++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_msgchannel.cpp -o
+//   /tmp/test_msgchannel /tmp/test_msgchannel
 
 #include "stream/MsgChannel.hpp"
 
@@ -28,7 +28,9 @@ struct TsFrame {
   bool is_frame_end = false;
   uint32_t frame_id = 0;
   int64_t imp_ts = 0;
-  size_t size() const { return data.size(); }
+  size_t size() const {
+    return data.size();
+  }
 };
 
 TsFrame make_frame(uint32_t id, int64_t ts) {

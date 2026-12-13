@@ -696,7 +696,7 @@ void VideoWorker::run() {
                   uint32_t peek_nal_type = 0;
                   if (stream_is_h265_for_sei && peek_len >= 6) {
                     peek_nal_type = (peek_ptr[4] >> 1) & 0x3F;
-                    if (peek_nal_type >= 16 && peek_nal_type <= 21) {
+                    if (peek_nal_type == 19 || peek_nal_type == 20) {
                       sei_pending_for_frame = true;
                       break;
                     }
@@ -823,7 +823,7 @@ void VideoWorker::run() {
             nal_is_vps = (h265_nal == 32);
             nal_is_sps = (h265_nal == 33);
             nal_is_pps = (h265_nal == 34);
-            nal_is_hevc_idr = (h265_nal >= 16 && h265_nal <= 21);
+            nal_is_hevc_idr = (h265_nal == 19 || h265_nal == 20);
           } else {
             nal_is_sps = (h264_nal == 7);
             nal_is_pps = (h264_nal == 8);
