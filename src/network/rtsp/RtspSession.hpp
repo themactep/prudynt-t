@@ -3,6 +3,7 @@
 #include "network/rtsp/RtpPacketizer.hpp"
 #include "network/rtsp/RtspAddr.hpp"
 #include "network/rtsp/RtspTypes.hpp"
+#include "network/rtsp/SendQueue.hpp"
 #include "stream/globals.hpp"
 
 #include <deque>
@@ -114,11 +115,11 @@ struct Session {
 
     bool hasValidSession() const { return sessionId[0] != '\0'; }
 
-    // Send queue (non-blocking): contiguous interleaved-RTP byte buffer,
-    // drained from the front. sendQueueOff is the first unsent byte.
-    std::vector<uint8_t> sendQueue;
-    size_t sendQueueOff = 0;
-    size_t sendQueueBytes() const { return sendQueue.size() - sendQueueOff; }
+    // Everything written to fd goes through this queue, see SendQueue.hpp.
+    SendQueue sendQueue;
+    size_t sendQueueBytes() const { return sendQueue.size(); }
+    // A reply did not fit; the event loop closes the connection.
+    bool replyOverflow = false;
 
     // Congestion mitigation: non-keyframe NALs skipped when the client's
     // socket falls behind (rate-limited warning state)
@@ -130,11 +131,6 @@ struct Session {
     // congestion counters above.
     uint32_t nonKeyframeDrops = 0;
     time_t   lastNonKeyframeDropLog = 0;
-
-    // Deferred RTSP response (EAGAIN/partial send fallback)
-    uint8_t pendingResp[RTSP_BUF_SIZE];
-    size_t pendingRespLen = 0;
-    size_t pendingRespOff = 0;
 };
 
 } // namespace simple_rtsp
