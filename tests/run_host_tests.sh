@@ -59,6 +59,10 @@ echo "== test_start_thread"
 $CXX -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_start_thread.cpp -pthread -o "$out/startthread"
 "$out/startthread"
 
+echo "== test_osd_access"
+$CXX -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_osd_access.cpp -pthread -o "$out/osdaccess"
+"$out/osdaccess"
+
 echo "== test_stdin_guard"
 if [ "$(uname)" = Linux ]; then
   # A stand-in for libimp, linked the way the camera builds link it.
