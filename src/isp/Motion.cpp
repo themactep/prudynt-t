@@ -1,4 +1,5 @@
 #include "isp/Motion.hpp"
+#include "util/FdUtils.hpp"
 #include "util/WorkerUtils.hpp"
 #include "stream/globals.hpp"
 #include "isp/imp_hal.hpp"
@@ -18,7 +19,7 @@ constexpr const char *kMotionDetectedPath =
 constexpr const char *kMotorsActivePath = "/run/motors-active";
 
 void write_motion_detection_state_file() {
-  int fd = ::open(kMotionStatePath, O_CREAT | O_WRONLY | O_TRUNC, 0644);
+  int fd = ::open(kMotionStatePath, O_CREAT | O_WRONLY | O_TRUNC | O_CLOEXEC, 0644);
   if (fd < 0) {
     LOG_WARN("Motion: failed to create state file " << kMotionStatePath);
     return;
@@ -34,7 +35,7 @@ void remove_motion_detection_state_file() {
 }
 
 void write_motion_detected_state_file() {
-  int fd = ::open(kMotionDetectedPath, O_CREAT | O_WRONLY | O_TRUNC, 0644);
+  int fd = ::open(kMotionDetectedPath, O_CREAT | O_WRONLY | O_TRUNC | O_CLOEXEC, 0644);
   if (fd < 0) {
     LOG_WARN("Motion: failed to create detected state file "
              << kMotionDetectedPath);
@@ -160,12 +161,11 @@ void Motion::detect() {
               LOG_INFO("Motion Start");
               write_motion_detected_state_file();
 
-              char cmd[128];
-              memset(cmd, 0, sizeof(cmd));
-              snprintf(cmd, sizeof(cmd), "%s start", cfg->motion.script_path);
-              ret = system(cmd);
+              ret = FdUtils::runScript(cfg->motion.script_path, "start");
               if (ret != 0) {
-                LOG_ERROR("Motion script failed:" << cmd);
+                LOG_ERROR("Motion script failed: " << cfg->motion.script_path
+                                                   << " start (rc=" << ret
+                                                   << ")");
               }
             }
             indicator = true;
@@ -185,12 +185,10 @@ void Motion::detect() {
           duration >= cfg->motion.post_time_s) {
         LOG_INFO("End of Motion");
         remove_motion_detected_state_file();
-        char cmd[128];
-        memset(cmd, 0, sizeof(cmd));
-        snprintf(cmd, sizeof(cmd), "%s stop", cfg->motion.script_path);
-        ret = system(cmd);
+        ret = FdUtils::runScript(cfg->motion.script_path, "stop");
         if (ret != 0) {
-          LOG_ERROR("Motion script failed:" << cmd);
+          LOG_ERROR("Motion script failed: " << cfg->motion.script_path
+                                             << " stop (rc=" << ret << ")");
         }
         moving = false;
         indicator = false;

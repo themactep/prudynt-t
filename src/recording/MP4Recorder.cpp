@@ -67,7 +67,7 @@ bool MP4Recorder::start(const std::string &path,
   // Auto-generated (loop/template) names are disambiguated before they reach
   // here by unique_segment_path(); one-shot path= is not.
   // TODO: decide whether one-shot should also refuse or suffix on collision.
-  fd_ = ::open(path.c_str(), O_CREAT | O_TRUNC | O_WRONLY, 0644);
+  fd_ = ::open(path.c_str(), O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, 0644);
   if (fd_ < 0) {
     LOG_ERROR("failed to open MP4 file '" << path << "'");
     return false;

@@ -5,6 +5,7 @@
 #include "video/H265CodecConfig.hpp"
 #include "video/JPEGWorker.hpp"
 #include "config/JsonAPI.hpp"
+#include "util/FdUtils.hpp"
 #include "util/Logger.hpp"
 #include "util/heap.hpp"
 #include "stream/globals.hpp"
@@ -757,7 +758,7 @@ void HTTPMJPEG::stop() {
 }
 
 void HTTPMJPEG::server_loop(int port) {
-  int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+  int fd = FdUtils::socketCloexec(AF_INET, SOCK_STREAM, 0);
   if (fd < 0) {
     LOG_ERROR("HTTPMJPEG: socket() failed: " << strerror(errno));
     running_.store(false);
@@ -801,6 +802,7 @@ void HTTPMJPEG::server_loop(int port) {
       // accept interrupted by shutdown or error; continue
       continue;
     }
+    FdUtils::setCloexec(cfd);
     std::thread(&HTTPMJPEG::handle_client, this, cfd).detach();
   }
 }

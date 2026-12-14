@@ -10,6 +10,7 @@
 #include "network/rtsp/RtspDigest.hpp"
 #include "network/rtsp/SdpGenerator.hpp"
 #include "network/rtsp/RtspUtils.hpp"
+#include "util/FdUtils.hpp"
 #include "util/Logger.hpp"
 #include "util/heap.hpp"
 #include "stream/globals.hpp"
@@ -264,7 +265,7 @@ void RtspServer::addSubtitleStream(const SubtitleStreamConfig &config) {
 bool RtspServer::start(int port) {
     port_ = port > 0 ? port : 554;
 
-    serverFd_ = socket(kAddrFamily, SOCK_STREAM, 0);
+    serverFd_ = FdUtils::socketCloexec(kAddrFamily, SOCK_STREAM, 0);
     if (serverFd_ < 0) {
         LOG_ERROR("socket() failed: " << strerror(errno));
         return false;
@@ -634,6 +635,7 @@ void RtspServer::acceptClient() {
             LOG_ERROR("accept() failed: " << strerror(errno));
         return;
     }
+    FdUtils::setCloexec(fd);
 
     char ipStr[kAddrStrLen] = "unknown";
     addrToStr(addr, ipStr, sizeof(ipStr));
@@ -1564,7 +1566,7 @@ void RtspServer::handleSetup(int idx, int cseq, const char *uri,
 
         // Create and bind server UDP sockets (any available port)
         auto createUdpSocket = [](uint16_t &outPort) -> int {
-            int sock = socket(kAddrFamily, SOCK_DGRAM, 0);
+            int sock = FdUtils::socketCloexec(kAddrFamily, SOCK_DGRAM, 0);
             if (sock >= 0) {
                 setNonBlocking(sock);
                 SockAddr addr{};
@@ -1941,7 +1943,7 @@ void RtspServer::handleSubtitleSetup(Session &s, const char *headers,
             s.clientAddrLen = alen;
 
         auto createUdpSocket = [](uint16_t &outPort) -> int {
-            int sock = socket(kAddrFamily, SOCK_DGRAM, 0);
+            int sock = FdUtils::socketCloexec(kAddrFamily, SOCK_DGRAM, 0);
             if (sock >= 0) {
                 setNonBlocking(sock);
                 SockAddr addr{};
@@ -2021,7 +2023,7 @@ void RtspServer::handleBackchannelSetup(int idx, int cseq,
     // Create UDP socket to receive backchannel RTP.  A repeated SETUP
     // replaces the socket; close the old one instead of leaking it.
     closeFdIfOpen(s->backchannelRtpSock);
-    int sock = socket(kAddrFamily, SOCK_DGRAM, 0);
+    int sock = FdUtils::socketCloexec(kAddrFamily, SOCK_DGRAM, 0);
     if (sock >= 0) {
         setNonBlocking(sock);
         SockAddr addr{};
