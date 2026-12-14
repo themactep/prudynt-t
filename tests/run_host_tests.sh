@@ -43,6 +43,11 @@ $CXX -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_keyframe_gate.cpp \
   src/video/BlackFrame.cpp -o "$out/gate"
 "$out/gate"
 
+echo "== test_privacy_cover"
+$CXX -std=c++20 -Wall -Wextra -Werror -Itests/privacy_stubs -Isrc \
+  tests/test_privacy_cover.cpp src/video/BlackFrame.cpp -o "$out/privacy"
+"$out/privacy"
+
 echo "== test_video_loss"
 $CXX -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_video_loss.cpp -o "$out/videoloss"
 "$out/videoloss"

@@ -145,6 +145,19 @@ bool applyPrivacyToAllChannels(bool enabled) {
     auto &vs = global_video[ch];
 
     if (enabled) {
+      // Already covered: leave the channel as it is. A repeated "on" (a
+      // controller re-applying its state, or a retained "on" after startup
+      // privacy) must not create a second cover region: it would overwrite
+      // privacy_osd_handle, and "off" removes only the region that handle
+      // names, so the first cover would stay on screen until a restart
+      // (thingino issue #2225). Nor may it rebuild privacy_black_au, which
+      // the video worker reads while privacy is active.
+      if (vs->privacy_requested.load(std::memory_order_acquire) &&
+          !vs->privacy_black_au.empty()) {
+        LOG_INFO("VideoPrivacyControl: privacy already on for ch" << ch);
+        continue;
+      }
+
       // -- Enable: build the software black keyframe -----------------
       // On the open tx-isp stack there is no hardware OSD cover; this keyframe
       // is what hides the scene, because the video worker injects it and drops
