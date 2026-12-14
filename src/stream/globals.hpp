@@ -6,6 +6,7 @@
 #include "audio/IMPBackchannel.hpp"
 #include "video/IMPEncoder.hpp"
 #include "video/IMPFramesource.hpp"
+#include "video/OsdAccess.hpp"
 #include "recording/MP4Recorder.hpp"
 #include "stream/binary_semaphore.hpp"
 #include "stream/MsgChannel.hpp"
@@ -210,6 +211,8 @@ struct video_stream {
   bool active{false};
   IMPEncoder *imp_encoder;
   IMPFramesource *imp_framesource;
+  // Guards imp_encoder for threads other than the video worker (OsdAccess.hpp).
+  std::mutex osd_mutex;
   std::shared_ptr<NaluPool> nalu_pool;
   std::function<void(void)> onDataCallback;
   bool run_for_jpeg; // see comment in audio_stream
@@ -366,6 +369,23 @@ inline void video_consumer_remove(int chn) {
     vs->consumers.store(0);
     vs->hasDataCallback.store(false, std::memory_order_relaxed);
   }
+}
+
+// OSD text for threads other than the video worker. Empty without an OSD.
+inline std::string video_osd_sei_json(int chn) {
+  if (chn < 0 || chn >= NUM_VIDEO_CHANNELS || !global_video[chn])
+    return {};
+  auto &vs = global_video[chn];
+  return osd_read(vs->osd_mutex, vs->imp_encoder,
+                  [](auto &osd) { return osd.getSEIJson(); });
+}
+
+inline std::string video_osd_plaintext(int chn) {
+  if (chn < 0 || chn >= NUM_VIDEO_CHANNELS || !global_video[chn])
+    return {};
+  auto &vs = global_video[chn];
+  return osd_read(vs->osd_mutex, vs->imp_encoder,
+                  [](auto &osd) { return osd.getPlaintextInfo(); });
 }
 
 inline void audio_consumer_add() {

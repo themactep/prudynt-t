@@ -386,12 +386,8 @@ int IPCServer::handle_http_client(int fd) {
         char buf[4096];
         while (running_.load()) {
           std::string sei_json;
-          for (int ch = 0; ch < NUM_VIDEO_CHANNELS && sei_json.empty(); ++ch) {
-            auto vs = global_video[ch];
-            if (vs && vs->imp_encoder && vs->imp_encoder->osd) {
-              sei_json = vs->imp_encoder->osd->getSEIJson();
-            }
-          }
+          for (int ch = 0; ch < NUM_VIDEO_CHANNELS && sei_json.empty(); ++ch)
+            sei_json = video_osd_sei_json(ch);
           if (sei_json.empty()) {
             sei_json = "{}";
           }
@@ -418,12 +414,8 @@ int IPCServer::handle_http_client(int fd) {
 
     // One-shot JSON response (backward compat for CGI relay / direct poll)
     std::string sei_json;
-    for (int ch = 0; ch < NUM_VIDEO_CHANNELS && sei_json.empty(); ++ch) {
-      auto vs = global_video[ch];
-      if (vs && vs->imp_encoder && vs->imp_encoder->osd) {
-        sei_json = vs->imp_encoder->osd->getSEIJson();
-      }
-    }
+    for (int ch = 0; ch < NUM_VIDEO_CHANNELS && sei_json.empty(); ++ch)
+      sei_json = video_osd_sei_json(ch);
     if (sei_json.empty()) {
       send_response(200, "application/json", "{}");
     } else {

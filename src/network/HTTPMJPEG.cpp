@@ -955,12 +955,8 @@ void HTTPMJPEG::handle_client(int cfd) {
       return;
     }
     std::string sei_json;
-    for (int ch = 0; ch < NUM_VIDEO_CHANNELS && sei_json.empty(); ++ch) {
-      auto vs = global_video[ch];
-      if (vs && vs->imp_encoder && vs->imp_encoder->osd) {
-        sei_json = vs->imp_encoder->osd->getSEIJson();
-      }
-    }
+    for (int ch = 0; ch < NUM_VIDEO_CHANNELS && sei_json.empty(); ++ch)
+      sei_json = video_osd_sei_json(ch);
     if (sei_json.empty())
       sei_json = "{}";
     char hdr[256];
