@@ -631,7 +631,8 @@ int main(int argc, const char *argv[]) {
       }
 
       if (cfg->osd.sei.enabled || cfg->osd.burnin.enabled) {
-        int ret = pthread_create(&osd_thread, nullptr, OSD::thread_entry, NULL);
+        int ret = WorkerUtils::startThread(osd_thread, global_osd_thread_signal,
+                                           OSD::thread_entry, nullptr);
         LOG_DEBUG_OR_ERROR(ret, "create osd thread");
       }
 
@@ -654,7 +655,13 @@ int main(int argc, const char *argv[]) {
 
     // start rtsp server
     if (global_rtsp_thread_signal != 0 && (global_restart_rtsp || startup)) {
+      // Mark it running before the thread exists, as
+      // WorkerUtils::startThread does, so a stop that comes while it is still
+      // setting up joins it instead of starting a second one.
+      global_rtsp_thread_signal = 0;
       int ret = pthread_create(&rtsp_thread, nullptr, RTSP::run, &rtsp);
+      if (ret != 0)
+        global_rtsp_thread_signal = 1;
       LOG_DEBUG_OR_ERROR(ret, "create rtsp thread");
     }
 

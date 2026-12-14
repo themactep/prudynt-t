@@ -1051,7 +1051,6 @@ std::string OSD::getPlaintextInfo() {
 void *OSD::thread_entry(void *arg) {
   WorkerUtils::setCurrentThreadName("osd");
   LOG_DEBUG("start osd update thread.");
-  global_osd_thread_signal = true;
   while (global_osd_thread_signal) {
     for (auto v : global_video) {
       if (v && v->imp_encoder && v->imp_encoder->osd) {

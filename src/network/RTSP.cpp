@@ -218,13 +218,11 @@ void RTSP::start() {
         LOG_INFO("Subtitle stream registered: x-ass payload=98");
     }
 
-    // -- Set up the signal so main.cpp can stop us ----------------------
-    global_rtsp_thread_signal = 0; // signal running
-
     // -- Run the event loop (blocks until stop()) -----------------------
+    // main.cpp owns global_rtsp_thread_signal: it sets it to 0 before it
+    // creates this thread and to 1 to stop it, then joins.
     if (!server_->start(cfg->rtsp.port)) {
         LOG_ERROR("Failed to start SimpleRTSP server");
-        global_rtsp_thread_signal = 1;
         return;
     }
 
@@ -235,7 +233,6 @@ void RTSP::start() {
     }
 
     server_->stop();
-    global_rtsp_thread_signal = 1;
 }
 
 void *RTSP::run(void *arg) {

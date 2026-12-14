@@ -1,6 +1,6 @@
 #include "stream/globals.hpp"
 
-bool global_osd_thread_signal = false;
+std::atomic<bool> global_osd_thread_signal{false};
 bool global_reload_osd = false;
 std::array<MP4Recorder, NUM_VIDEO_CHANNELS> global_mp4_recorders;
 std::atomic<bool> global_force_video_active{false};
