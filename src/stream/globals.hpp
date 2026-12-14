@@ -120,6 +120,9 @@ struct jpeg_stream {
   binary_semaphore_compat recv_stopped{0};
   binary_semaphore_compat teardown_go{0};
   pthread_t thread;
+  // Set while a jpeg_grabber thread exists that main must join. The channel
+  // itself (imp_encoder) is created with its video stream, before any thread.
+  std::atomic<bool> worker_started{false};
   IMPEncoder *imp_encoder;
   std::condition_variable should_grab_frames;
   binary_semaphore_compat is_activated{0};

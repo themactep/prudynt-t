@@ -611,24 +611,11 @@ int main(int argc, const char *argv[]) {
       // snapshots and MJPEG start the worker on demand in
       // JPEGWorker::ensure_running. jpeg_idle_fps alone must not spawn it (the
       // WebUI preview is fMP4, so there is usually no JPEG consumer).
-      if (cfg->stream2.enabled && cfg->stream2.jpeg_refresh > 0) {
-        StartHelper sh{2};
-        int ret =
-            pthread_create(&global_jpeg[0]->thread, nullptr,
-                           JPEGWorker::thread_entry, static_cast<void *>(&sh));
-        LOG_DEBUG_OR_ERROR(ret, "create jpeg thread");
-        // wait for initialization done
-        sh.has_started.acquire();
-      }
+      if (cfg->stream2.enabled && cfg->stream2.jpeg_refresh > 0)
+        JPEGWorker::start_worker(0);
 
-      if (cfg->stream3.enabled && cfg->stream3.jpeg_refresh > 0) {
-        StartHelper sh{3};
-        int ret =
-            pthread_create(&global_jpeg[1]->thread, nullptr,
-                           JPEGWorker::thread_entry, static_cast<void *>(&sh));
-        LOG_DEBUG_OR_ERROR(ret, "create jpeg thread 2");
-        sh.has_started.acquire();
-      }
+      if (cfg->stream3.enabled && cfg->stream3.jpeg_refresh > 0)
+        JPEGWorker::start_worker(1);
 
       if (cfg->osd.sei.enabled || cfg->osd.burnin.enabled) {
         int ret = pthread_create(&osd_thread, nullptr, OSD::thread_entry, NULL);
@@ -762,8 +749,12 @@ int main(int argc, const char *argv[]) {
         global_jpeg[j]->hold_teardown = false;
         global_jpeg[j]->teardown_go.release();
         int ret = pthread_join(global_jpeg[j]->thread, NULL);
+        global_jpeg[j]->worker_started = false;
         LOG_DEBUG("join jpeg[" << j << "] done, ret=" << ret);
       }
+      // A channel no request ever started has no worker to destroy it.
+      for (int j = 0; j < NUM_JPEG_CHANNELS; ++j)
+        JPEGWorker::release_channel(j);
       for (int chn = 0; chn < NUM_VIDEO_CHANNELS; ++chn) {
         if (!stopping[chn])
           continue;
@@ -799,14 +790,15 @@ int main(int argc, const char *argv[]) {
 #endif
 
       // stop jpeg (after video --- safe to disable framesource now)
-      if (global_jpeg[0]->imp_encoder) {
+      if (global_jpeg[0]->worker_started) {
         global_jpeg[0]->running = false;
         global_jpeg[0]->should_grab_frames.notify_one();
         int ret = pthread_join(global_jpeg[0]->thread, NULL);
+        global_jpeg[0]->worker_started = false;
         LOG_DEBUG_OR_ERROR(ret, "join jpeg thread");
       }
 
-      if (global_jpeg[1]->imp_encoder) {
+      if (global_jpeg[1]->worker_started) {
         global_jpeg[1]->running = false;
         global_jpeg[1]->should_grab_frames.notify_one();
         LOG_DEBUG("waiting for jpeg[1] thread to exit...");
@@ -815,9 +807,13 @@ int main(int argc, const char *argv[]) {
         // Skip the join --- the OS reaps the thread on process exit.
         if (!global_shutdown_requested.load(std::memory_order_relaxed)) {
           int ret = pthread_join(global_jpeg[1]->thread, NULL);
+          global_jpeg[1]->worker_started = false;
           LOG_DEBUG("join jpeg[1] done, ret=" << ret);
         }
       }
+
+      for (int j = 0; j < NUM_JPEG_CHANNELS; ++j)
+        JPEGWorker::release_channel(j);
 
       // Every consumer is stopped, so drop the framesource channels as well.
       // Leaving them disabled-but-created made the next

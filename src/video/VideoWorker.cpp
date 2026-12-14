@@ -1,4 +1,5 @@
 #include "video/VideoWorker.hpp"
+#include "video/JPEGWorker.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -1457,6 +1458,12 @@ void *VideoWorker::thread_entry(void *arg) {
     }
     return 0;
   }
+
+  // JPEG channels join this group now, while no frame flows: the vendor
+  // samples register every channel before the framesource starts, and on T23
+  // registering one into a group that is already encoding stopped the IPU
+  // and left every stream without frames until a reboot.
+  JPEGWorker::prepare_channels(encChn);
 
   global_video[encChn]->imp_framesource->enable();
   global_video[encChn]->run_for_jpeg = false;
