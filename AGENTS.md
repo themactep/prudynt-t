@@ -73,7 +73,7 @@ libexecinfo). All default to `1` except `USE_EXECINFO`. These map to
 
 ## Layout
 
-- `src/` -- server sources (`main.cpp` entry) plus `prudyntctl.cpp` (separate
+- `src/` -- server sources (`main.cpp` entry) plus `prudyntctl.c` (separate
   binary, no link against IMP/codec libs).
 - `src/simple-rtsp/` -- custom RTSP server (replaces live555); built as part of
   the main target, see `docs/rtsp.md`.

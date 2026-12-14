@@ -229,10 +229,10 @@ endif
 # Dynamic Binary Configuration
 # ----------------------------
 else ifneq (,$(findstring -DBINARY_DYNAMIC,$(CFLAGS)))
-override LDFLAGS       += -Wl,-Bdynamic
+# Embed the C++ runtime so the target does not need libstdc++.so.6.
+override LDFLAGS       += -static-libgcc -static-libstdc++ -Wl,-Bdynamic
 LIBS                    = -limp \
                           -lalog \
-                          -laudioProcess \
                           -lsysutils \
                           $(WEBSOCKET_LIB_DYNAMIC_LINE) \
                           $(OSD_SCHRIFT_LIB_DYNAMIC_LINE) \
@@ -338,7 +338,7 @@ OBJECTS                 := $(patsubst $(SRC_DIR)/%.cpp,$(OBJ_DIR)/%.o,$(MAIN_SOU
                            $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/%.o,$(SOURCES_C))
 
 # prudyntctl is a separate binary
-PRUDYNTCTL_SOURCE       := $(SRC_DIR)/prudyntctl.cpp
+PRUDYNTCTL_SOURCE       := $(SRC_DIR)/prudyntctl.c
 PRUDYNTCTL_OBJECTS      := $(OBJ_DIR)/prudyntctl.o
 
 $(info Sources: $(SOURCES))
@@ -418,13 +418,13 @@ $(TARGET): $(OBJECTS) $(VERSION_FILE)
 	$(CCACHE) $(CXX) -o $@ $(OBJECTS) $(LDFLAGS) $(LIBS) $(STRIP_FLAG)
 
 # prudyntctl compilation (separate binary, no subdirectory)
-$(OBJ_DIR)/prudyntctl.o: $(SRC_DIR)/prudyntctl.cpp $(VERSION_FILE) $(CXXFLAGS_FILE)
+$(OBJ_DIR)/prudyntctl.o: $(SRC_DIR)/prudyntctl.c $(VERSION_FILE) $(CXXFLAGS_FILE)
 	@mkdir -p $(@D)
-	$(CXX) $(CXXFLAGS) $(INCLUDES) -c $< -o $@
+	$(CC) $(CFLAGS) $(INCLUDES) -c $< -o $@
 
 $(PRUDYNTCTL_TARGET): $(PRUDYNTCTL_OBJECTS)
 	@mkdir -p $(@D)
-	$(CCACHE) $(CXX) -o $@ $(PRUDYNTCTL_OBJECTS) $(LDFLAGS) $(STRIP_FLAG)
+	$(CCACHE) $(CC) -o $@ $(PRUDYNTCTL_OBJECTS) $(LDFLAGS) $(STRIP_FLAG)
 
 # =============================================================================
 # Phony Targets

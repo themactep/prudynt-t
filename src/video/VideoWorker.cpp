@@ -243,6 +243,7 @@ void VideoWorker::run() {
   int64_t prebuffer_sample_ts_us = -1;
 #endif
 
+#ifdef PREBUFFER_ENABLED
   // Queue for frames that arrive during prebuffer flush
   struct PendingFrame {
     std::vector<uint8_t> data;
@@ -252,7 +253,7 @@ void VideoWorker::run() {
   std::vector<PendingFrame> pending_frames_during_flush;
   // Hard cap on queued frames. The queue is only used while
   // mp4_prebuffer_flushing is set; a full cap means the flush never
-  // completed (recorder start failed or hung) — drop oldest to protect RAM.
+  // completed (recorder start failed or hung) -- drop oldest to protect RAM.
   static constexpr size_t kMaxPendingFramesDuringFlush = 32;
   auto enqueue_pending_frame = [&](PendingFrame &&pf) {
     if (pending_frames_during_flush.size() >=
@@ -262,6 +263,7 @@ void VideoWorker::run() {
     }
     pending_frames_during_flush.push_back(std::move(pf));
   };
+#endif
   auto compute_frame_switch_threshold = [](int fps_value) -> int64_t {
     int fps = fps_value > 0 ? fps_value : 25;
     int64_t frame_period = 1000000LL / fps;
