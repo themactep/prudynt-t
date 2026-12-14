@@ -793,6 +793,10 @@ void OSD::updateTimestampOverlay() {
   if (scale_changed)
     ts_scale_ = new_scale;
 
+  // While the region is missing, attempts are paced by ts_retry_.
+  if (!ts_region_created_ && !ts_retry_.due())
+    return;
+
   bool need_render = !ts_region_created_ || scale_changed || last_ts_text_ != text;
   uint16_t prevW = ts_width_, prevH = ts_height_;
   if (need_render) {
@@ -803,13 +807,23 @@ void OSD::updateTimestampOverlay() {
   if (!ts_region_created_) {
     // The OSD group is created and bound by IMPEncoder after this object is
     // constructed, so we register the region on the first periodic update
-    // once the pipeline is live.
+    // once the pipeline is live. A failed step releases what was set up,
+    // leaves ts_region_created_ false and lets ts_retry_ schedule the next
+    // attempt. Before, the return codes after CreateRgn were ignored, so one
+    // failure meant no timestamp for the life of the process and nothing in
+    // the log.
     ts_rgn_ = IMP_OSD_CreateRgn(nullptr);
     if (ts_rgn_ == INVHANDLE) {
-      LOG_ERROR("OSD: IMP_OSD_CreateRgn failed for timestamp overlay");
+      timestampRegionFailed("IMP_OSD_CreateRgn", INVHANDLE);
       return;
     }
-    IMP_OSD_RegisterRgn(ts_rgn_, osdGrp, nullptr);
+    int ret = IMP_OSD_RegisterRgn(ts_rgn_, osdGrp, nullptr);
+    if (ret != 0) {
+      IMP_OSD_DestroyRgn(ts_rgn_);
+      ts_rgn_ = INVHANDLE;
+      timestampRegionFailed("IMP_OSD_RegisterRgn", ret);
+      return;
+    }
 
     memset(&ts_attr_, 0, sizeof(ts_attr_));
     ts_attr_.type = OSD_REG_PIC;
@@ -819,7 +833,12 @@ void OSD::updateTimestampOverlay() {
     ts_attr_.rect.p1.x = ts_margin_ + ts_width_ - 1;
     ts_attr_.rect.p1.y = ts_margin_ + ts_height_ - 1;
     ts_attr_.data.picData.pData = ts_buf_.data();
-    IMP_OSD_SetRgnAttr(ts_rgn_, &ts_attr_);
+    ret = IMP_OSD_SetRgnAttr(ts_rgn_, &ts_attr_);
+    if (ret != 0) {
+      destroyTimestampRegion();
+      timestampRegionFailed("IMP_OSD_SetRgnAttr", ret);
+      return;
+    }
 
     IMPOSDGrpRgnAttr grp;
     memset(&grp, 0, sizeof(grp));
@@ -830,16 +849,27 @@ void OSD::updateTimestampOverlay() {
     grp.gAlphaEn = 1; // per-pixel alpha blending
     grp.fgAlhpa = 255;
     grp.bgAlhpa = 0;
-    IMP_OSD_SetGrpRgnAttr(ts_rgn_, osdGrp, &grp);
+    ret = IMP_OSD_SetGrpRgnAttr(ts_rgn_, osdGrp, &grp);
+    if (ret != 0) {
+      destroyTimestampRegion();
+      timestampRegionFailed("IMP_OSD_SetGrpRgnAttr", ret);
+      return;
+    }
 
     if (!osd_group_started_) {
-      IMP_OSD_Start(osdGrp);
+      ret = IMP_OSD_Start(osdGrp);
+      if (ret != 0) {
+        destroyTimestampRegion();
+        timestampRegionFailed("IMP_OSD_Start", ret);
+        return;
+      }
       osd_group_started_ = true;
     }
     ts_region_created_ = true;
     LOG_INFO("OSD: burned-in timestamp overlay enabled ("
              << ts_width_ << "x" << ts_height_ << ", scale " << ts_scale_
-             << ")");
+             << ", failed attempts " << ts_retry_.failures() << ")");
+    ts_retry_.reset();
   } else if (need_render) {
     if (ts_width_ != prevW || ts_height_ != prevH) {
       ts_attr_.rect.p1.x = ts_margin_ + ts_width_ - 1;
@@ -854,6 +884,28 @@ void OSD::updateTimestampOverlay() {
   // The overlay stays visible during privacy: its region sits at layer 1,
   // above the privacy cover (layer 0), so the timestamp is composited on top
   // of the black privacy screen.
+}
+
+void OSD::timestampRegionFailed(const char *call, int ret) {
+  if (ts_retry_.failed())
+    LOG_ERROR("OSD: burned-in timestamp on grp "
+              << osdGrp << ": " << call << " failed ret=" << ret << " (failure "
+              << ts_retry_.failures() << "), retrying in " << ts_retry_.delay()
+              << " s");
+}
+
+// The one place the timestamp region is released: a failed setup, exit() and
+// the runtime switch-off, which used to hide the region and forget it, so
+// each off/on cycle leaked a registered region into the OSD group. Same order
+// as the privacy cover teardown: hide, unregister, destroy.
+void OSD::destroyTimestampRegion() {
+  if (ts_rgn_ == INVHANDLE)
+    return;
+  IMP_OSD_ShowRgn(ts_rgn_, osdGrp, 0);
+  IMP_OSD_UnRegisterRgn(ts_rgn_, osdGrp);
+  IMP_OSD_DestroyRgn(ts_rgn_);
+  ts_rgn_ = INVHANDLE;
+  ts_region_created_ = false;
 }
 
 #endif // OSD_BURN_TIMESTAMP
@@ -928,13 +980,7 @@ int OSD::exit() {
   // Tear down the burned-in timestamp region. IMPEncoder destroys the OSD
   // group before calling us, so unregister best-effort and always free the
   // region handle to avoid leaking it.
-  if (ts_region_created_) {
-    IMP_OSD_ShowRgn(ts_rgn_, osdGrp, 0);
-    IMP_OSD_UnRegisterRgn(ts_rgn_, osdGrp);
-    IMP_OSD_DestroyRgn(ts_rgn_);
-    ts_rgn_ = INVHANDLE;
-    ts_region_created_ = false;
-  }
+  destroyTimestampRegion();
 #ifdef USE_OSD_FONT_LIBSCHRIFT
   shutdownTimestampFont();
 #endif
@@ -983,9 +1029,9 @@ void OSD::updateDisplayEverySecond(bool allow_burnin) {
                             cfg->osd.burnin.substream_disabled);
     if (burnin_enabled) {
       updateTimestampOverlay();
-    } else if (ts_region_created_) {
-      IMP_OSD_ShowRgn(ts_rgn_, osdGrp, 0);
-      ts_region_created_ = false;
+    } else {
+      destroyTimestampRegion();
+      ts_retry_.reset(); // switching it back on tries again at once
     }
   }
 #endif

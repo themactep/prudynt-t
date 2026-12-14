@@ -47,6 +47,10 @@ echo "== test_video_loss"
 $CXX -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_video_loss.cpp -o "$out/videoloss"
 "$out/videoloss"
 
+echo "== test_burnin_retry"
+$CXX -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_burnin_retry.cpp -o "$out/burninretry"
+"$out/burninretry"
+
 echo "== test_segment_name"
 $CXX -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_segment_name.cpp -o "$out/segname"
 "$out/segname"
