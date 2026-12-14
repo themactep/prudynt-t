@@ -631,7 +631,8 @@ int main(int argc, const char *argv[]) {
       }
 
       if (cfg->osd.sei.enabled || cfg->osd.burnin.enabled) {
-        int ret = pthread_create(&osd_thread, nullptr, OSD::thread_entry, NULL);
+        int ret = WorkerUtils::startThread(osd_thread, global_osd_thread_signal,
+                                           OSD::thread_entry, nullptr);
         LOG_DEBUG_OR_ERROR(ret, "create osd thread");
       }
 
