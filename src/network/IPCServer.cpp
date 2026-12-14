@@ -1,6 +1,7 @@
 #include "network/IPCServer.hpp"
 #include "video/JPEGWorker.hpp"
 #include "config/JsonAPI.hpp" // JSON processing via jct
+#include "util/FdUtils.hpp"
 #include "util/Logger.hpp"
 #include "stream/globals.hpp"
 #include "version.hpp"
@@ -53,10 +54,6 @@ static bool process_json_with_jct(const std::string &req, std::string &resp) {
   return JsonAPI::process_json(req, resp);
 }
 
-static int set_cloexec(int fd) {
-  return fcntl(fd, F_SETFD, fcntl(fd, F_GETFD) | FD_CLOEXEC);
-}
-
 static bool write_full(int fd, const void *data, size_t len) {
   const char *p = static_cast<const char *>(data);
   while (len > 0) {
@@ -100,7 +97,7 @@ void IPCServer::stop() {
   bool expected = true;
   if (running_.compare_exchange_strong(expected, false)) {
     // Wake accept by connecting to our own socket
-    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    int fd = FdUtils::socketCloexec(AF_UNIX, SOCK_STREAM, 0);
     if (fd >= 0) {
       sockaddr_un sa{};
       sa.sun_family = AF_UNIX;
@@ -132,12 +129,11 @@ void IPCServer::server_loop() {
   }
   ::unlink(SOCK_PATH);
 
-  int s = socket(AF_UNIX, SOCK_STREAM, 0);
+  int s = FdUtils::socketCloexec(AF_UNIX, SOCK_STREAM, 0);
   if (s < 0) {
     LOG_ERROR("IPC: socket() failed: " << strerror(errno));
     return;
   }
-  set_cloexec(s);
 
   sockaddr_un sa{};
   sa.sun_family = AF_UNIX;
@@ -168,7 +164,7 @@ void IPCServer::server_loop() {
       LOG_ERROR("IPC: accept failed: " << strerror(errno));
       continue;
     }
-    set_cloexec(c);
+    FdUtils::setCloexec(c);
     // Handle each client in a detached thread so EVENTS can stream without
     // blocking accept
     std::thread(
@@ -185,7 +181,7 @@ void IPCServer::server_loop() {
 }
 
 void IPCServer::http_loop() {
-  int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+  int fd = FdUtils::socketCloexec(AF_INET, SOCK_STREAM, 0);
   if (fd < 0) {
     LOG_ERROR("HTTP API: socket() failed: " << strerror(errno));
     http_running_.store(false);
@@ -232,6 +228,7 @@ void IPCServer::http_loop() {
         break;
       continue;
     }
+    FdUtils::setCloexec(cfd);
     std::thread(&IPCServer::handle_http_client, this, cfd).detach();
   }
 
