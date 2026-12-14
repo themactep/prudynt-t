@@ -3,6 +3,7 @@
 
 #include "config/Config.hpp"
 #include "isp/imp_hal.hpp"
+#include "video/BurninRetry.hpp"
 #include <arpa/inet.h>
 #include <array>
 #include <cstring>
@@ -161,6 +162,9 @@ private:
   int ts_margin_{8};
   bool ts_region_created_{false};
   bool osd_group_started_{false};
+  BurninRetry ts_retry_;
+  void timestampRegionFailed(const char *call, int ret);
+  void destroyTimestampRegion();
   std::string last_ts_text_;
 
 #ifdef USE_OSD_FONT_LIBSCHRIFT

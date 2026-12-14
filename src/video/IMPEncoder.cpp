@@ -512,7 +512,9 @@ int IMPEncoder::init() {
 
     // Insert OSD group into pipeline so privacy covers can be applied
     IMPCell osd_cell = {DEV_ID_OSD, encGrp, 0};
-    IMP_OSD_CreateGroup(encGrp);
+    ret = IMP_OSD_CreateGroup(encGrp);
+    if (ret != 0)
+      LOG_ERROR("IMP_OSD_CreateGroup(" << encGrp << ") failed ret=" << ret);
     ret = IMP_System_Bind(&fs, &osd_cell);
     if (ret != 0) {
       LOG_ERROR("IMP_System_Bind(&fs, &osd) failed ret=" << ret);
