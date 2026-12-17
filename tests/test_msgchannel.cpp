@@ -33,6 +33,17 @@ struct TsFrame {
   }
 };
 
+// One NAL unit of a frame.
+TsFrame make_nal(uint32_t id, size_t bytes, bool start = true,
+                 bool end = true) {
+  TsFrame f;
+  f.data.assign(bytes, 0);
+  f.is_frame_start = start;
+  f.is_frame_end = end;
+  f.frame_id = id;
+  return f;
+}
+
 TsFrame make_frame(uint32_t id, int64_t ts) {
   TsFrame f;
   f.data.assign(1, 0);
@@ -107,6 +118,49 @@ int main() {
     CHECK(no_ts.write(1));
     CHECK(no_ts.write(2));
     CHECK(no_ts.evictions() == 0);
+  }
+
+  // An IDR larger than the byte bound survives the frames that follow it: the
+  // bound covers everything except the largest queued frame.
+  {
+    MsgChannel<TsFrame> ch(100, 100);
+    TsFrame f;
+    CHECK(ch.write(make_nal(1, 5, true, false))); // parameter sets
+    CHECK(ch.write(make_nal(1, 300, false, true)));
+    CHECK(ch.write(make_nal(2, 40)));
+    CHECK(ch.write(make_nal(3, 60)));
+    CHECK(ch.evictions() == 0);
+    CHECK(ch.size() == 4);
+    CHECK(!ch.write(make_nal(4, 1))); // 101 bytes besides the IDR
+    CHECK(ch.evictions() == 1);
+    CHECK(ch.read(&f));
+    CHECK(f.frame_id == 2); // both NAL units of frame 1 went
+  }
+
+  // Only one frame is free, so large frames cannot pile up.
+  {
+    MsgChannel<TsFrame> ch(100, 100);
+    CHECK(ch.write(make_nal(1, 300)));
+    CHECK(!ch.write(make_nal(2, 300)));
+    CHECK(ch.size() == 1);
+    CHECK(!ch.write(make_nal(3, 200)));
+    CHECK(ch.size() == 1);
+    CHECK(ch.evictions() == 2);
+  }
+
+  // Once the large frame is read, the rest is held to the bound again.
+  {
+    MsgChannel<TsFrame> ch(100, 100);
+    TsFrame f;
+    CHECK(ch.write(make_nal(1, 300)));
+    CHECK(ch.write(make_nal(2, 50)));
+    CHECK(ch.read(&f));
+    CHECK(f.frame_id == 1);
+    CHECK(ch.write(make_nal(3, 50)));
+    CHECK(ch.write(make_nal(4, 50))); // 150 queued, 100 besides the largest
+    CHECK(!ch.write(make_nal(5, 50)));
+    CHECK(ch.evictions() == 1);
+    CHECK(ch.size() == 3);
   }
 
   // A reader learns of a gap from the read that jumps over it.

@@ -23,7 +23,9 @@ public:
   // bsize:    element-count bound (buffer_size == 0 means unbounded count).
   // maxBytes: byte bound, 0 disables it.  A byte bound evicts whole frames
   //           like the count bound, but stops before removing the newest
-  //           frame so one oversized IDR is still delivered.
+  //           frame so one oversized IDR is still delivered.  The largest
+  //           queued frame does not count: an IDR can be bigger than the whole
+  //           bound, and would be evicted by the small frame that follows it.
   // maxAgeUs: stream-time age bound, 0 disables it.  The age bound evicts
   //           whole frames the same way, so a slow client cannot queue many
   //           seconds behind live on a low-bitrate stream.
@@ -254,7 +256,27 @@ private:
   bool withinBudget() const {
     if (msg_buffer.size() > buffer_size)
       return false;
-    return max_bytes == 0 || queued_bytes <= max_bytes;
+    return max_bytes == 0 || queued_bytes <= max_bytes ||
+           queued_bytes - largestFrame() <= max_bytes;
+  }
+
+  // Bytes of the largest queued frame, or 0 for types without frame markers.
+  // Only walks the queue, so it is only called once the queue is over budget.
+  size_t largestFrame() const {
+    size_t largest = 0;
+    if constexpr (has_frame_markers<T>::value) {
+      size_t bytes = 0;
+      const T *previous = nullptr;
+      for (const auto &elem : msg_buffer) {
+        if (previous && previous->frame_id != elem.frame_id)
+          bytes = 0;
+        bytes += dataBytes(elem);
+        if (bytes > largest)
+          largest = bytes;
+        previous = &elem;
+      }
+    }
+    return largest;
   }
 
   // True when the queued frames span no more than the age bound.  The front is
