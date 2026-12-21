@@ -43,6 +43,10 @@ $CXX -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_keyframe_gate.cpp \
   src/video/BlackFrame.cpp -o "$out/gate"
 "$out/gate"
 
+echo "== test_frame_clock"
+$CXX -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_frame_clock.cpp -o "$out/frameclock"
+"$out/frameclock"
+
 echo "== test_video_loss"
 $CXX -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_video_loss.cpp -o "$out/videoloss"
 "$out/videoloss"
