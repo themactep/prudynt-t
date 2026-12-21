@@ -583,8 +583,13 @@ void VideoWorker::run() {
           // back to timestamp changes, played fine).  IMP_Encoder_GetStream
           // returns exactly one encoded frame per call on all platforms, so
           // the last pack of the batch is by definition the end of frame.
-          bool pack_is_frame_end =
-              stream.pack[i].frameEnd || (i + 1 == stream.packCount);
+          // pack.frameEnd is not consulted at all: the T23 libimp sets it on
+          // the SPS of a keyframe (SPS end=1, PPS end=0, IDR end=1), which
+          // split the keyframe into two frames with the same timestamp.  The
+          // "never go backwards" step below then moved the IDR one frame
+          // interval later, and once ahead the frame time never fell back to
+          // the encoder clock: video ran one frame per GOP fast.
+          bool pack_is_frame_end = (i + 1 == stream.packCount);
           bool recorder_active = channel_recorder.isActive();
           bool recorder_accepts_samples = recorder_active;
           uint64_t recorder_generation = channel_recorder.generation();
@@ -631,17 +636,13 @@ void VideoWorker::run() {
             length = slices.first_len;
           }
           uint8_t *end = start + length;
-          bool frame_start = (i == 0) || stream.pack[i - 1].frameEnd;
+          bool frame_start = (i == 0);
           if (frame_start) {
             // Reset SEI state per frame
             sei_pending_for_frame = false;
             sei_inserted_for_frame = false;
 
-            uint32_t frame_end_idx = i;
-            while (frame_end_idx + 1 < stream.packCount &&
-                   !stream.pack[frame_end_idx].frameEnd) {
-              ++frame_end_idx;
-            }
+            uint32_t frame_end_idx = stream.packCount - 1;
 
             int64_t frame_ts_us = 0;
             for (uint32_t j = i; j <= frame_end_idx; ++j) {
