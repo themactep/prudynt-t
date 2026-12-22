@@ -1,4 +1,5 @@
 #include "video/VideoWorker.hpp"
+#include "video/FrameClock.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -274,11 +275,9 @@ void VideoWorker::run() {
   int64_t mp4_frame_switch_threshold_us =
       compute_frame_switch_threshold(last_mp4_fps);
 
-  int64_t ts_last_nonzero_us = 0;
-  int64_t ts_last_frame_us = 0;
+  FrameClock frame_clock;
   int64_t ts_last_rtp_us = 0;
   int64_t ts_current_frame_us = 0;
-  bool ts_have_current_frame = false;
   bool had_video_clients = false;
 
   auto reset_mp4_sample = [&]() {
@@ -503,11 +502,9 @@ void VideoWorker::run() {
         LOG_WARN("VideoWorker: IMP_Encoder_FlushStream("
                  << encChn << ") failed during subscriber startup");
       }
-      ts_last_nonzero_us = 0;
-      ts_last_frame_us = 0;
+      frame_clock.reset();
       ts_last_rtp_us = 0;
       ts_current_frame_us = 0;
-      ts_have_current_frame = false;
     }
     had_video_clients = video_clients_active;
 
@@ -583,8 +580,8 @@ void VideoWorker::run() {
           // back to timestamp changes, played fine).  IMP_Encoder_GetStream
           // returns exactly one encoded frame per call on all platforms, so
           // the last pack of the batch is by definition the end of frame.
-          bool pack_is_frame_end =
-              stream.pack[i].frameEnd || (i + 1 == stream.packCount);
+          // pack.frameEnd is not consulted; see FrameClock.hpp for why.
+          bool pack_is_frame_end = (i + 1 == stream.packCount);
           bool recorder_active = channel_recorder.isActive();
           bool recorder_accepts_samples = recorder_active;
           uint64_t recorder_generation = channel_recorder.generation();
@@ -631,58 +628,16 @@ void VideoWorker::run() {
             length = slices.first_len;
           }
           uint8_t *end = start + length;
-          bool frame_start = (i == 0) || stream.pack[i - 1].frameEnd;
+          bool frame_start = (i == 0);
           if (frame_start) {
             // Reset SEI state per frame
             sei_pending_for_frame = false;
             sei_inserted_for_frame = false;
 
-            uint32_t frame_end_idx = i;
-            while (frame_end_idx + 1 < stream.packCount &&
-                   !stream.pack[frame_end_idx].frameEnd) {
-              ++frame_end_idx;
-            }
+            uint32_t frame_end_idx = stream.packCount - 1;
 
-            int64_t frame_ts_us = 0;
-            for (uint32_t j = i; j <= frame_end_idx; ++j) {
-              if (stream.pack[j].timestamp > 0) {
-                frame_ts_us = stream.pack[j].timestamp;
-              }
-            }
-
-            if (frame_ts_us > 0) {
-              if (frame_ts_us > ts_last_nonzero_us) {
-                ts_last_nonzero_us = frame_ts_us;
-              } else {
-                frame_ts_us = ts_last_nonzero_us;
-              }
-            } else if (ts_last_nonzero_us > 0) {
-              frame_ts_us = ts_last_nonzero_us;
-            } else if (ts_last_frame_us > 0) {
-              frame_ts_us = ts_last_frame_us + nominal_frame_step_us;
-            }
-
-            // Guard against IMP encoder timestamp domain transitions
-            // (relative->rebased) which cause large forward jumps.
-            if (ts_last_frame_us > 0 && frame_ts_us > ts_last_frame_us) {
-              int64_t fwd_step = frame_ts_us - ts_last_frame_us;
-              if (fwd_step > 2 * nominal_frame_step_us) {
-                frame_ts_us = ts_last_frame_us + nominal_frame_step_us;
-                ts_last_nonzero_us = frame_ts_us;
-              }
-            }
-
-            if (ts_last_frame_us > 0 && frame_ts_us <= ts_last_frame_us) {
-              frame_ts_us = ts_last_frame_us + nominal_frame_step_us;
-            }
-            if (frame_ts_us <= 0) {
-              frame_ts_us = (ts_last_frame_us > 0)
-                                ? (ts_last_frame_us + nominal_frame_step_us)
-                                : nominal_frame_step_us;
-            }
-
-            ts_current_frame_us = frame_ts_us;
-            ts_have_current_frame = true;
+            ts_current_frame_us = frame_clock.frame(
+                stream.pack, stream.packCount, nominal_frame_step_us);
 
             // Peek ahead to detect if this frame is an IDR (for SEI insertion)
             if (osd_sei_active) {
@@ -714,23 +669,12 @@ void VideoWorker::run() {
             }
           }
 
-          int64_t pack_ts_us = stream.pack[i].timestamp;
-          if (pack_ts_us > ts_last_nonzero_us) {
-            ts_last_nonzero_us = pack_ts_us;
-          }
-          if (ts_have_current_frame && ts_current_frame_us > 0) {
-            pack_ts_us = ts_current_frame_us;
-          } else if (pack_ts_us <= 0 && ts_last_nonzero_us > 0) {
-            pack_ts_us = ts_last_nonzero_us;
-          }
-
-          if (pack_is_frame_end && pack_ts_us > 0) {
-            ts_last_frame_us = pack_ts_us;
-          }
+          // Every pack of the call carries the frame's time.
+          int64_t pack_ts_us = ts_current_frame_us;
 
           // The recorder timeline outlives an RTSP session. When a client
-          // connects, VideoWorker flushes the encoder and clears
-          // ts_last_frame_us, so the frame-path guard below cannot see the
+          // connects, VideoWorker flushes the encoder and resets
+          // frame_clock, so the frame-path guard above cannot see the
           // encoder's relative-to-rebased timestamp step and the MP4 PTS
           // jumps forward by the whole session age. Keep a recorder-scoped
           // last timestamp and fold each domain step into an offset so the
