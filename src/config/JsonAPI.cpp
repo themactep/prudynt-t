@@ -572,6 +572,9 @@ void handle_audio(JsonValue *obj, std::string &out, bool &sep) {
   // with the audio so new sessions get the stream as it is now encoded.
   add_boolk_a("mic_hq", "audio.mic_hq", true, true);
   add_strk_a("mic_format", "audio.mic_format", true, true);
+  // Read on every mic frame, so changes apply without a restart.
+  add_boolk_a("mic_duck_enabled", "audio.mic_duck_enabled", false, false);
+  add_int("mic_duck_hold_ms", "audio.mic_duck_hold_ms", false);
 
   // mic_vol - apply immediately without restart
   if (JsonValue *v = obj_get(obj, "mic_vol")) {

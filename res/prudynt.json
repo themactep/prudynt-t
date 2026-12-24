@@ -5,6 +5,8 @@
     "mic_agc_enabled": false,
     "mic_agc_target_level_dbfs": 10,
     "mic_alc_gain": 0,
+    "mic_duck_enabled": false,
+    "mic_duck_hold_ms": 400,
     "mic_enabled": true,
     "mic_format": "AAC",
     "mic_gain": 25,

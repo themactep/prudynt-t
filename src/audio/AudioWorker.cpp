@@ -1,4 +1,5 @@
 #include "audio/AudioWorker.hpp"
+#include "audio/MicDuck.hpp"
 
 #include "config/Config.hpp"
 #include "util/Logger.hpp"
@@ -355,6 +356,12 @@ void AudioWorker::publishTapFrame(const IMPAudioFrame &frame) {
 }
 
 void AudioWorker::process_frame(IMPAudioFrame &frame) {
+  // Silence the mic while talk-back audio plays so the far end does not
+  // hear itself echoed back.
+  if (cfg->audio.mic_duck_enabled &&
+      g_mic_duck.muted(MicDuck::clock_ms(), cfg->audio.mic_duck_hold_ms))
+    memset(frame.virAddr, 0, frame.len);
+
   if (global_audio[encChn]->imp_audio->outChnCnt == 2 &&
       frame.soundmode == AUDIO_SOUND_MODE_MONO) {
     size_t sample_size = frame.bitwidth / 8;
