@@ -63,6 +63,36 @@ c++ -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_g711.cpp -o /tmp/test_g711
 /tmp/test_g711
 ```
 
+Talk-back Echo Suppression
+--------------------------
+
+During two-way talk the camera microphone picks up the voice coming out of
+its own speaker, so the person talking hears themselves echoed back a moment
+later. With `audio.mic_duck_enabled` set, prudynt silences the microphone
+while audible speaker audio plays, plus a short hold for room reverb:
+
+```
+jct /etc/prudynt.json set audio.mic_duck_enabled true
+jct /etc/prudynt.json set audio.mic_duck_hold_ms 400   # optional
+```
+
+| Key | Default | Range | Meaning |
+|-----|---------|-------|---------|
+| `audio.mic_duck_enabled` | `false` | bool | Mute the mic while the speaker plays |
+| `audio.mic_duck_hold_ms` | `400` | 0 to 5000 | Extra mute time after playback ends |
+
+- The speaker path records when each queued frame will finish playing:
+  `IMP_AO_SendFrame` returns once a frame is queued, which can be well ahead
+  of real time, so the mute follows the queued sample count rather than the
+  send time. Frames whose peak stays below about -40 dBFS do not count.
+- Every microphone consumer (RTSP, WebRTC, recordings and the tap FIFO) gets
+  digital silence while muted. The conversation becomes half duplex: sound
+  near the camera is not heard while the far end is talking.
+- Raise `audio.mic_duck_hold_ms` if an echo tail is still audible after the
+  far end stops talking; lower it if the start of a reply gets clipped.
+- Both keys are read on every microphone frame, so changes through the JSON
+  API apply immediately without restarting audio.
+
 Microphone Tap
 ---------------
 

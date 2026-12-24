@@ -292,6 +292,7 @@ bool setNestedValue(JsonValue *root, const std::string &path,
 std::vector<ConfigItem<bool>> CFG::getBoolItems() {
   return {
       {"audio.force_stereo", audio.force_stereo, false, validateBool},
+      {"audio.mic_duck_enabled", audio.mic_duck_enabled, false, validateBool},
       {"audio.mic_enabled", audio.input_enabled, true, validateBool},
       {"audio.mic_is_digital", audio.mic_is_digital, false, validateBool},
       {"audio.mic_hq", audio.mic_hq, true, validateBool},
@@ -489,6 +490,8 @@ std::vector<ConfigItem<const char *>> CFG::getCharItems() {
 std::vector<ConfigItem<int>> CFG::getIntItems() {
   const auto &denoiseDefaults = hal::defaults::denoise();
   return {
+      {"audio.mic_duck_hold_ms", audio.mic_duck_hold_ms, 400,
+       [](const int &v) { return v >= 0 && v <= 5000; }},
       {"audio.mic_gain", audio.input_gain, 25,
        [](const int &v) { return v >= -1 && v <= 31; }},
       {"audio.mic_vol", audio.input_vol, 80,

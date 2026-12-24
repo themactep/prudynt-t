@@ -81,6 +81,8 @@ struct _audio {
   const char *tap_path;
   bool mic_is_digital;
   bool mic_hq;
+  bool mic_duck_enabled;
+  int mic_duck_hold_ms;
 #if defined(LIB_AUDIO_PROCESSING)
   int input_alc_gain;
   int input_noise_suppression;

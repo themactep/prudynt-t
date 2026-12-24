@@ -58,6 +58,16 @@ The following audio parameters now apply changes immediately to the hardware wit
   - Applied via: `IMP_AI_EnableHpf()` / `IMP_AI_DisableHpf()`
   - No restart required
 
+- **`mic_duck_enabled`** - Mute the mic while the speaker plays (talk-back echo suppression)
+  - Type: Boolean, default false
+  - Read on every mic frame
+  - No restart required
+
+- **`mic_duck_hold_ms`** - Extra mute time after speaker playback ends
+  - Range: 0 to 5000, default 400
+  - Read on every mic frame
+  - No restart required
+
 #### Speaker (Output) Parameters
 
 - **`spk_vol`** - Speaker volume
@@ -175,6 +185,8 @@ To verify the changes work correctly:
 | `mic_gain` | ✓ | |
 | `mic_alc_gain` | | T21, T31, C100 only |
 | `mic_high_pass_filter` | ✓ | |
+| `mic_duck_enabled` | ✓ | |
+| `mic_duck_hold_ms` | ✓ | |
 | `spk_vol` | ✓ | |
 | `spk_gain` | ✓ | |
 

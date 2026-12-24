@@ -82,3 +82,7 @@ fi
 echo "== test_rtsp_send_queue"
 $CXX -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_rtsp_send_queue.cpp -o "$out/sendqueue"
 "$out/sendqueue"
+
+echo "== test_mic_duck"
+$CXX -std=c++20 -Wall -Wextra -Werror -Isrc tests/test_mic_duck.cpp -o "$out/micduck"
+"$out/micduck"

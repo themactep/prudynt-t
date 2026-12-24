@@ -1,4 +1,5 @@
 #include "audio/IMPAudioOutput.hpp"
+#include "audio/MicDuck.hpp"
 
 #include "config/Config.hpp"
 #include "util/Logger.hpp"
@@ -202,6 +203,7 @@ bool IMPAudioOutput::playSamples(const int16_t *samples, size_t sampleCount) {
     return false;
   }
 
+  const int rate = playbackSampleRate();
   const uint8_t *bytePtr = reinterpret_cast<const uint8_t *>(samples);
   size_t remainingBytes = sampleCount * sizeof(int16_t);
 
@@ -219,6 +221,9 @@ bool IMPAudioOutput::playSamples(const int16_t *samples, size_t sampleCount) {
       LOG_ERROR("IMP_AO_SendFrame failed (len=" << frame.len << ")");
       return false;
     }
+    g_mic_duck.queued(MicDuck::clock_ms(),
+                      reinterpret_cast<const int16_t *>(bytePtr),
+                      chunk / sizeof(int16_t), rate);
 
     bytePtr += chunk;
     remainingBytes -= chunk;
@@ -237,6 +242,7 @@ bool IMPAudioOutput::flush() {
              << channelId);
     return false;
   }
+  g_mic_duck.flushed(MicDuck::clock_ms());
   return true;
 }
 
