@@ -1238,8 +1238,16 @@ void RtspServer::handleRequest(int idx) {
         }
     }
 
-    LOG_INFO("RTSP " << methodToString(method) << " " << uri
-             << " CSeq=" << cseq);
+    // A playing client repeats these all the time as a keepalive. Logging
+    // them would push everything else out of a small syslog buffer.
+    const bool keepalive = s->playing &&
+                           (method == Method::OPTIONS ||
+                            method == Method::GET_PARAMETER ||
+                            method == Method::SET_PARAMETER);
+    if (!keepalive) {
+        LOG_INFO("RTSP " << methodToString(method) << " " << uri
+                 << " CSeq=" << cseq);
+    }
 
     // -- Authentication --------------------------------------------------
     std::string authChallenge;
@@ -2082,8 +2090,11 @@ void RtspServer::sendResponse(Session &s, Status status, int cseq,
                    extraHeaders ? extraHeaders : "",
                    body ? body : "");
 
-    LOG_INFO("RESPONSE CSeq=" << cseq << " status=" << static_cast<int>(status)
-             << " len=" << len);
+    // The request is in the log already; its answer only matters if it failed.
+    if (status != Status::OK) {
+        LOG_INFO("RESPONSE CSeq=" << cseq << " status="
+                 << static_cast<int>(status) << " len=" << len);
+    }
 
     // snprintf returns what it would have written.  A reply that does not fit
     // is refused before the CRLF check reads buf[len-2] past the end.
