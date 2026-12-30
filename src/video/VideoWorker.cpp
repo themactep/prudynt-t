@@ -556,7 +556,10 @@ void VideoWorker::run() {
         // through: RTSP and fMP4 compare each step with elapsed real time and
         // the recorder folds its own.
         int64_t frame_ts_us = stream.pack[stream.packCount - 1].timestamp;
-        if (frame_ts_us <= 0) // none given: estimate, the next real one corrects
+        // Missing, repeated or slightly backward: estimate, the next good one
+        // corrects it.  The MP4 muxer never recovers from a repeat.
+        const int64_t back_us = ts_last_frame_us - frame_ts_us;
+        if (frame_ts_us <= 0 || (back_us >= 0 && back_us < 500000))
           frame_ts_us = ts_last_frame_us + nominal_frame_step_us;
         ts_last_frame_us = frame_ts_us;
 
