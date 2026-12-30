@@ -569,6 +569,12 @@ private:
       }
       sample_duration_ticks = static_cast<uint32_t>(delta);
     }
+    if (isVideo && pts_regressed) {
+      // Repeated or backward PTS: move half a frame and remember where the
+      // timeline is, so the source clock catches up with it.
+      sample_duration_ticks = t.default_duration_ticks / 2;
+      pts = prev_pts + sample_duration_ticks;
+    }
     if (sample_duration_ticks == 0) {
       sample_duration_ticks = t.default_duration_ticks;
       used_default_duration_ticks = (sample_duration_ticks != 0);
